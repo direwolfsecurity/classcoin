@@ -1,0 +1,25 @@
+# ClassCoin boot-time settings.
+# These are read once when classcoind starts. Live game rules are NOT here:
+# they live in params.py and change through governance transactions.
+
+[coin]
+name = "ClassCoin"
+
+[server]
+data_dir = "/opt/classcoin/data"          # chain.db and server_keys.json live here
+rigs_file = "/opt/classcoin/server/rigs.toml"
+stratum_host = "0.0.0.0"
+stratum_port = 3333
+web_port = 8080                           # used from Phase 3
+
+[new_chain]
+# Used ONLY when there is no chain yet (first start, or after a reset).
+# Friendly difficulty: 1 is the easiest. About 2 x this many hashes per block.
+# 16777216 (2^24) is ~10 s of work for four Pi 4s. Retargeting fixes it fast.
+genesis_difficulty = 16777216
+
+[stratum]
+# Share difficulty for a new connection. Vardiff adjusts it after that.
+start_share_difficulty = 65536
+# Longest line a miner may send (bytes). Stops memory attacks.
+max_line_bytes = 16384

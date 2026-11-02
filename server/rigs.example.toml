@@ -1,0 +1,24 @@
+# Copy to rigs.toml and edit. rigs.toml holds secrets: never commit it.
+#   cp rigs.example.toml rigs.toml && chmod 640 rigs.toml
+# Make a key:  python3 -c "import secrets; print(secrets.token_hex(16))"
+# Reload without a restart:  sudo systemctl reload classcoind
+#
+# Until the admin site exists (Phase 5), this file is the rig registry.
+
+[rigs.pi01]
+key = "CHANGE-ME-pi01-0123456789abcdef"
+class = "dedicated"          # "dedicated" (mining Pi) or "city" (Cyber City Pi)
+
+[rigs.pi02]
+key = "CHANGE-ME-pi02-0123456789abcdef"
+class = "dedicated"
+
+# A city rig: throttled. Its real job always comes first.
+# [rigs.pi-train]
+# key = "CHANGE-ME-pi-train-0123456789ab"
+# class = "city"
+# city_system = "DCC train control"
+# workers = 1               # optional. 0 = all cores. city default is 1, dedicated is 0
+# paused = false            # optional. true = this rig stops mining
+# temp_pause_c = 70         # optional. default comes from the live params
+# temp_resume_c = 62        # optional

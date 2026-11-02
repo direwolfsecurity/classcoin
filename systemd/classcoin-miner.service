@@ -1,0 +1,38 @@
+# ClassCoin miner for a Raspberry Pi. install.sh puts this in place.
+# Settings (pool, rig id, rig key, class) live in /etc/classcoin/miner.env,
+# which only root can read. The key never shows up in `ps`.
+# Logs:  journalctl -u classcoin-miner -f
+#
+# The miner is ALWAYS a guest. It only gets CPU time nothing else wants.
+
+[Unit]
+Description=ClassCoin miner (lowest priority)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=classcoin
+Group=classcoin
+EnvironmentFile=/etc/classcoin/miner.env
+ExecStart=/usr/bin/python3 /opt/classcoin/miner.py --pool ${POOL} --rig ${RIG_ID} --rig-class ${RIG_CLASS} --flags-dir /opt/classcoin/flags
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+# Be a good guest.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+MemoryMax=128M
+# City rigs also get CPUQuota=100% (one core) from a drop-in file
+# that install.sh writes: /etc/systemd/system/classcoin-miner.service.d/city.conf
+
+# Hardening: the miner can read, but not write, the file system.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

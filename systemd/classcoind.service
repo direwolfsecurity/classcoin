@@ -1,0 +1,32 @@
+# ClassCoin server: node + stratum pool (web comes in Phase 3).
+# Install:  sudo cp systemd/classcoind.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now classcoind
+# Logs:     journalctl -u classcoind -f
+# Reload rigs.toml without a restart:  sudo systemctl reload classcoind
+
+[Unit]
+Description=ClassCoin node and mining pool
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=classcoin
+Group=classcoin
+WorkingDirectory=/opt/classcoin
+ExecStart=/opt/classcoin/venv/bin/python /opt/classcoin/server/classcoind.py --config /opt/classcoin/server/config.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+# Hardening: the daemon can only write its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/classcoin/data
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target
