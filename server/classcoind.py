@@ -65,6 +65,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="difficulty for a NEW chain only (1 = easiest)")
     parser.add_argument("--web-host", help="address for the web site")
     parser.add_argument("--web-port", type=int, help="web site port")
+    parser.add_argument("--web-https-port", type=int,
+                        help="HTTPS copy of the web site (0 = off)")
     parser.add_argument("--api-clients", help="api_clients.toml file (Node API)")
     parser.add_argument("--node-api-host", help="address for the Node API")
     parser.add_argument("--node-api-port", type=int, help="Node API port")
@@ -91,6 +93,9 @@ def load_settings(args: argparse.Namespace) -> dict:
         "max_line_bytes": config.get("stratum", {}).get("max_line_bytes", 16384),
         "web_host": args.web_host or server.get("web_host", "0.0.0.0"),
         "web_port": args.web_port or server.get("web_port", 8080),
+        "downloads_dir": Path(server.get("downloads_dir", "/opt/classcoin/downloads")),
+        "web_https_port": (args.web_https_port if args.web_https_port is not None
+                           else server.get("web_https_port", 8443)),
         "api_clients_file": Path(args.api_clients or node_api.get(
             "clients_file", str(HERE / "api_clients.toml"))),
         "node_api_host": args.node_api_host or node_api.get("host", "0.0.0.0"),
@@ -290,6 +295,21 @@ def node_api_tls_options(mode: str, folder: Path) -> dict:
     return options
 
 
+def web_https_options(settings: dict) -> dict | None:
+    """TLS files for the HTTPS web site, or None (HTTPS stays off).
+
+    Browsers only allow wallet crypto on HTTPS pages, so the browser
+    wallet needs this. It uses the same server cert as the Node API.
+    """
+    if not settings["web_https_port"]:
+        return None
+    try:
+        return node_api_tls_options("tls", settings["tls_dir"])
+    except certs.CertError as err:
+        log.info("Web HTTPS is off: %s. The browser wallet needs it.", err)
+        return None
+
+
 TLS_DESCRIPTIONS = {
     "off": "with NO encryption (tls = off). Anyone on the network can read and change it",
     "tls": "with TLS. Clients should check the server cert against ca.crt",
@@ -377,10 +397,20 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     pool.tx_source = node.mempool.txs
     pool.on_block = make_block_handler(node, pool)
 
-    web_app = web.make_web_app(node)
-    web_server, web_task = await start_http(web_app, settings["web_host"],
-                                            settings["web_port"], "Web site")
-    log.info("Web site listening on %s:%d.", settings["web_host"], settings["web_port"])
+    https_options = web_https_options(settings)
+    https_port = settings["web_https_port"] if https_options else None
+    web_app = web.make_web_app(node, https_port, settings["tls_dir"] / certs.CA_CERT,
+                               settings["downloads_dir"] / "wheels")
+    web_servers = []
+    web_servers.append(await start_http(web_app, settings["web_host"],
+                                        settings["web_port"], "Web site"))
+    log.info("Web site listening on %s:%d (plain HTTP).", settings["web_host"],
+             settings["web_port"])
+    if https_options:
+        web_servers.append(await start_http(web_app, settings["web_host"], https_port,
+                                            "Web site (HTTPS)", https_options))
+        log.info("Web site also on HTTPS %s:%d. The browser wallet works there.",
+                 settings["web_host"], https_port)
     node_api = NodeApiService(node)
     await node_api.start(settings)
 
@@ -406,9 +436,11 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     await stop.wait()
     log.info("Stopping.")
     pusher.cancel()
-    web_server.should_exit = True
+    for web_server, web_task in web_servers:
+        web_server.should_exit = True
     await node_api.stop()
-    await web_task
+    for web_server, web_task in web_servers:
+        await web_task
     await pool.stop()
     database.close()
 

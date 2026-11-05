@@ -85,3 +85,16 @@ table { border-collapse: collapse; width: 100%; }
   .grid { grid-template-columns: 1fr; }
   .search { margin-left: 0; }
 }
+
+/* ---------- Wallet ---------- */
+button {
+  background: var(--accent); color: #000; border: 0; border-radius: 6px;
+  padding: 7px 14px; font-weight: 700; font-size: 0.95em; cursor: pointer;
+}
+button:hover { filter: brightness(1.1); }
+input, textarea {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; font-size: 0.95em;
+}
+.wide-input { width: 100%; max-width: 46em; }
+#app .panel, #need-https, #no-ed25519 { margin-bottom: 16px; }

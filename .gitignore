@@ -18,3 +18,9 @@ server/api_clients.toml
 *.key
 *.pem
 server_keys.json
+
+# Downloaded wheels for student installs (binary, fetched by wallet/fetch_wheels.sh)
+downloads/
+# Student roster (real names): never in git
+server/roster.csv
+server/admin_allow.txt

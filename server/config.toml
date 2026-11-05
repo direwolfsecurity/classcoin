@@ -12,6 +12,12 @@ stratum_host = "0.0.0.0"
 stratum_port = 3333
 web_host = "0.0.0.0"
 web_port = 8080                           # dashboard, explorer, files for the Pis
+# HTTPS copy of the web site. The browser wallet ONLY works here (browsers
+# allow wallet crypto on HTTPS pages only). Starts when the certs from
+# server/certs.py exist. 0 = never.
+web_https_port = 8443
+# Files students download (wheels for `wallet.py install`, from wallet/fetch_wheels.sh)
+downloads_dir = "/opt/classcoin/downloads"
 
 [node_api]
 # JSON API for other services (Rosenbank, scripts). Stays OFF if the

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Wallet self-test - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Wallet self-test</h1>
+<p class="muted">This checks that THIS browser makes exactly the same keys, transactions and
+signatures as the server. If anything says FAIL, don't use the browser wallet here.
+Use <span class="mono">wallet.py</span> instead.</p>
+<p id="summary" class="big">Running...</p>
+<table class="list">
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
+  <tbody id="results"></tbody>
+</table>
+{% endblock %}
+{% block scripts %}
+<script src="/static/wallet-core.js"></script>
+<script src="/static/selftest.js"></script>
+{% endblock %}

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Wallet - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Wallet</h1>
+
+<div id="need-https" class="panel hidden">
+  <h2>The wallet needs HTTPS</h2>
+  <p>Browsers only allow wallet cryptography on secure (HTTPS) pages.
+  Over plain HTTP, anyone on the network could change this page and steal your key.</p>
+  <ol>
+    <li>Download the classroom certificate: <a href="/ca.crt">ca.crt</a></li>
+    <li>On Windows 11: open the file, click <b>Install Certificate</b>, pick <b>Current User</b>,
+      then <b>Place all certificates in the following store</b>, <b>Browse</b>,
+      <b>Trusted Root Certification Authorities</b>, OK, Next, Finish, Yes.</li>
+    <li>Close and reopen your browser. (Firefox: if it still warns, go to Settings, search
+      "certificates", View Certificates, Authorities, Import, and pick the file.)</li>
+    <li>Open the secure wallet: <a id="https-link" href="#">secure wallet</a></li>
+  </ol>
+  <p class="muted">Think about it: you just told your computer to trust anything this classroom CA
+  signs. Only do that for a CA you trust.</p>
+  <p class="muted" id="https-off">The instructor has not turned on HTTPS yet. Use the command-line
+  wallet for now: <a href="/wallet.py">wallet.py</a></p>
+</div>
+
+<div id="no-ed25519" class="panel hidden">
+  <h2>This browser is too old</h2>
+  <p>It can't make wallet keys. Update it (Chrome 137+, Firefox 129+, Safari 17+), or use
+  <a href="/wallet.py">wallet.py</a>.</p>
+</div>
+
+<div id="app" class="hidden">
+  <p class="warn">Your key is saved in THIS browser only. Anyone who uses this browser, or can read
+  its storage, can take your coins. Back up your key. If you clear the browser, it is gone.</p>
+
+  <section id="setup" class="panel hidden">
+    <h2>Get started</h2>
+    <p><button id="make">Make a new wallet</button></p>
+    <p>Or import a key you already have (64 hex characters, from <span class="mono">wallet.py export-key</span>):</p>
+    <p><input id="import-key" class="wide-input mono" maxlength="64" autocomplete="off">
+       <button id="import">Import</button></p>
+  </section>
+
+  <section id="main" class="hidden">
+    <div class="panel">
+      <h2>Your wallet</h2>
+      <table class="facts">
+        <tr><th>Address</th><td class="mono" id="w-address"></td></tr>
+        <tr><th>Balance</th><td class="big" id="w-balance">-</td></tr>
+        <tr><th>Waiting</th><td id="w-pending">-</td></tr>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Send coins</h2>
+      <table class="facts">
+        <tr><th>To (address)</th><td><input id="s-to" class="wide-input mono" maxlength="42" autocomplete="off"></td></tr>
+        <tr><th>Amount (coins)</th><td><input id="s-amount" maxlength="20" autocomplete="off"></td></tr>
+        <tr><th>Fee (coins)</th><td><input id="s-fee" maxlength="20" autocomplete="off"></td></tr>
+        <tr><th>Memo</th><td><input id="s-memo" class="wide-input" maxlength="64" autocomplete="off"></td></tr>
+      </table>
+      <p><button id="s-review">Review</button></p>
+      <div id="s-confirm" class="hidden">
+        <p class="warn" id="s-summary"></p>
+        <p><button id="s-send">Yes, send it</button> <button id="s-cancel">Cancel</button></p>
+      </div>
+      <p id="s-result"></p>
+    </div>
+
+    <div class="panel">
+      <h2>History</h2>
+      <table class="list">
+        <thead><tr><th>Block</th><th>Type</th><th>Change</th><th>Memo</th></tr></thead>
+        <tbody id="w-history"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Sign a message</h2>
+      <p class="muted">Proves you own this address, for example to link it to your Rosenbank account.
+      A signed message can never be used as a transaction.</p>
+      <p><textarea id="m-text" rows="2" class="wide-input" maxlength="1024"></textarea></p>
+      <p><button id="m-sign">Sign</button></p>
+      <table class="facts hidden" id="m-out">
+        <tr><th>Address</th><td class="mono wrap" id="m-address"></td></tr>
+        <tr><th>Public key</th><td class="mono wrap" id="m-pubkey"></td></tr>
+        <tr><th>Signature</th><td class="mono wrap" id="m-sig"></td></tr>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Backup and danger zone</h2>
+      <p><button id="b-show">Show my private key</button> <span class="mono wrap" id="b-key"></span></p>
+      <p><button id="b-forget">Forget this wallet on this browser</button></p>
+    </div>
+  </section>
+  <p class="muted">Chain <span id="w-chain" class="mono"></span>. Check this browser: <a href="/wallet/selftest">self-test</a>.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/wallet-core.js"></script>
+<script src="/static/wallet.js"></script>
+{% endblock %}

@@ -22,6 +22,10 @@ from tx import Transaction, TxError
 MAX_POOL_TXS = chain.MAX_BLOCK_TXS - 1
 # After a new tip, look back this many blocks for txs that are now included.
 LOOKBACK_BLOCKS = 50
+# Fair use: one address can't fill the whole pool by itself.
+MAX_PER_SENDER = 25
+# A tx that waits this long without being mined is dropped. The sender can send it again.
+EXPIRE_SECONDS = 3600
 
 
 class MempoolError(ValueError):
@@ -92,6 +96,9 @@ class Mempool:
                 raise MempoolError("this tx is already waiting in the mempool")
         if len(self.entries) >= MAX_POOL_TXS:
             raise MempoolError("the mempool is full, try again after the next block")
+        if self._count_from(t) >= MAX_PER_SENDER:
+            raise MempoolError(f"you already have {MAX_PER_SENDER} txs waiting, "
+                               "wait for the next block")
         trial = self.ledger_after.copy()
         trial_pending = list(self.pending)
         try:
@@ -103,12 +110,29 @@ class Mempool:
         self.pending = trial_pending
         return txid
 
+    def _count_from(self, t: Transaction) -> int:
+        """How many waiting txs come from the same sender as t."""
+        if t.from_pubkey == "":
+            return 0
+        sender = t.sender()
+        count = 0
+        for entry in self.entries:
+            if entry.tx.from_pubkey != "" and entry.tx.sender() == sender:
+                count += 1
+        return count
+
     # ---------- After a new block ----------
 
     def _follow_tip(self) -> None:
-        """If the chain moved, update the pool first."""
-        if self.chain.tip.hash != self.seen_tip:
+        """If the chain moved (or a tx got too old), update the pool first."""
+        if self.chain.tip.hash != self.seen_tip or self._has_expired():
             self.refresh()
+
+    def _has_expired(self) -> bool:
+        """True if the oldest waiting tx is too old."""
+        if not self.entries:
+            return False
+        return time.time() - self.entries[0].added_at > EXPIRE_SECONDS
 
     def refresh(self) -> list[str]:
         """Drop txs that are now in blocks or no longer valid. Return dropped txids."""
@@ -119,8 +143,10 @@ class Mempool:
         self.pending = []
         self.seen_tip = self.chain.tip.hash
         dropped = []
+        oldest_allowed = time.time() - EXPIRE_SECONDS
         for entry in old_entries:
-            if entry.txid in included or not self._try_keep(entry):
+            too_old = entry.added_at < oldest_allowed
+            if too_old or entry.txid in included or not self._try_keep(entry):
                 dropped.append(entry.txid)
         return dropped
 

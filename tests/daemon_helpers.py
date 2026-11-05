@@ -69,6 +69,7 @@ class Daemon:
         self.port = free_port()
         self.web_port = free_port()
         self.api_port = free_port()
+        self.https_port = free_port()
         self.api_clients = folder / "api_clients.toml"
         if not self.api_clients.exists():
             self.api_clients.write_text(API_CLIENTS_TOML)
@@ -83,6 +84,7 @@ class Daemon:
              "--rigs", str(self.rigs_file), "--stratum-host", "127.0.0.1",
              "--stratum-port", str(self.port), "--genesis-difficulty", "1",
              "--web-host", "127.0.0.1", "--web-port", str(self.web_port),
+             "--web-https-port", str(self.https_port),
              "--api-clients", str(self.api_clients), "--node-api-host", "127.0.0.1",
              "--node-api-port", str(self.api_port)] + self.extra_args,
             stdout=log, stderr=subprocess.STDOUT)

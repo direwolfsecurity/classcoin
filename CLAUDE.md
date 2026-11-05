@@ -62,7 +62,8 @@ key. Only `*.example.*` versions are committed, with fake values.
 7. **Coins are not grades.** Nothing in the code converts coins, items or
    leaderboard rank into grades. There is no cash-out to real money and no
    gambling mechanics (no loot boxes, no random-reward purchases, no betting).
-   Classroom perks in the shop are set by the instructor.
+   Real classroom rewards (prizes, range services) are sold for RosenBucks
+   in the Rosenbank store at fixed prices, not in the ClassCoin shop.
 8. **Chain = money, game = everything else.** Coin balances live only on the
    chain. Collectors, vault levels, flags, shields, items, achievements and
    bounties live in game tables. Any coin movement the game causes is a real
@@ -102,7 +103,7 @@ classcoin/
       players.py       # accounts, aliases, flag tokens
       rigs.py          # rig registry, flag tracking, payout splits
       economy.py       # collectors, vaults, upgrades, coin sinks
-      shop.py          # in-game shop, purchases, perks
+      shop.py          # in-game shop (game items only), purchases
       combat.py        # shields, raid caps, takeover events
       bounties.py      # instructor + player bounties
       achievements.py  # skill badges
@@ -116,7 +117,8 @@ classcoin/
     miner.py           # stdlib-only Pi miner
     install.sh         # served at http://SERVER:8080/install.sh
   wallet/
-    wallet.py          # CLI wallet (needs apt package python3-cryptography)
+    wallet.py          # CLI wallet; `py wallet.py install` gets cryptography
+    fetch_wheels.sh    # run once while online: wheels served at /wheels/
   coinctl.py           # instructor CLI
   systemd/             # classcoind.service, classcoin-miner.service
   docs/
@@ -195,7 +197,7 @@ function, address format, genesis.
 - **Special server addresses** (keys held by the server, listed on the
   dashboard so the money flow is transparent):
   `MINE_ESCROW` (receives rig coinbase rewards), `CENTRAL_BANK` (the
-  treasury: receives unclaimed coins and shop perk purchases),
+  treasury: receives unclaimed coins and non-burned shop purchases),
   `BOUNTY_ESCROW` (holds posted bounties). The `CENTRAL_BANK` key belongs to
   the instructor; it is how the instructor funds the optional Rosenbank
   exchange (separate service, see "Node API").
@@ -308,6 +310,17 @@ mechanic shares ownership between players.
 Each player has: alias, address, flag token, collector, vault level,
 shield-until time, achievements, and optional crew tag.
 
+- **Roster**: the instructor imports `server/roster.csv` (gitignored, real
+  names = student data) with columns `first,last,alias`. The instructor
+  assigns every alias. **Only aliases ever appear on public pages and the
+  projector**; real names show only on admin pages.
+- **Player login uses passwords** (instructor's choice: more to attack and
+  teach). Hash with stdlib `hashlib.scrypt` (argon2 is not an allowed
+  ClassCoin dependency). Password weaknesses (no lockout, weak rules) can
+  be lab toggles, defaults decided when Phase 6 is built.
+- **Flag folder permissions on the rigs are DEFERRED** to the very end of
+  Phase 6 (instructor decision). `install.sh` keeps `0755` until then.
+
 **Flag token** = `HMAC-SHA256(server_flag_secret, alias)` hex, shown on the
 player's own page. A flag file is only valid if its token matches its name.
 This stops planting flags for fake names. Rotating the secret (admin button)
@@ -355,18 +368,22 @@ invalidates every flag at once.
   until they spend or upgrade. Coins received from other players are never
   blocked (so a crew boss can hold a pile, but then can't collect their own
   mining until they spend).
+- **Accepted loophole (bank lesson, do NOT "fix"):** a player can deposit
+  coins in Rosenbank to drop below vault capacity and keep collecting. Real
+  people use banks to game rules too.
 - **Baseline income**: every player's collector gets a small amount per
   block regardless of rigs (live param), so nobody gets wiped out and quits.
 
 ### In-game shop
 - Purchases are on-chain transfers to `CENTRAL_BANK` with the item id in `memo`.
   The game grants the item when the tx is confirmed.
-- Upgrade costs are **burned** (coin sink). Perk purchases go to `CENTRAL_BANK`.
-- Item categories:
+- Upgrade costs are **burned** (coin sink). Other purchases go to `CENTRAL_BANK`.
+- Item categories (GAME items only):
   - Upgrades: vault level, collector cap
   - Consumables: shield (N hours), post a bounty, crew tag (cosmetic)
-  - Classroom perks: instructor-defined (name, price, stock, cooldown),
-    redeemed by the instructor marking them fulfilled
+- **Two stores:** this shop sells game items for ClassCoin. Real prizes and
+  cyber-range services are sold for RosenBucks in the Rosenbank store. The
+  exchange is the only bridge between the game and real rewards.
 - Prices, stock and availability are live and editable on the admin site.
 - Track total coin supply vs coins burned on the dashboard so the class can
   see inflation.
@@ -407,6 +424,11 @@ projector, all revert automatically.
 ### Seasons
 `coinctl season-end` writes the top players, richest vaults and most
 achievements to the Hall of Fame, then runs a full reset.
+
+**Accepted (bank-run lesson, do NOT "fix"):** Rosenbank converts customer
+CC to RB at the last price when the chain resets, so players will rush
+coins into the bank before a season ends. Finding ways to game the banking
+system is part of the lesson.
 
 ## Node API (port 8332) and message signing
 
@@ -453,12 +475,37 @@ chain_id)`.
 - `/shop`, `/bounties`, `/halloffame`
 - `/admin` — token login. Sections: live params (every param with its
   description, current value, and change history), scheduled events,
-  players, rigs (register, rotate key, blackout), shop editor, perk
-  fulfilment queue, bounties, achievements, danger zone (reset, season end,
-  rotate flag secret, snapshot/restore).
+  players, rigs (register, rotate key, blackout), shop editor, bounties,
+  achievements, danger zone (reset, season end, rotate flag secret,
+  snapshot/restore).
+- **Admin IP allowlist**: `server/admin_allow.txt`, one IP or CIDR per line,
+  `#` comments, re-read live so the instructor can add/remove easily.
+  While building on the internet-facing subnet it allows everyone
+  (`0.0.0.0/0`); tighten it before the move to the air gap.
 - `/api/...` — JSON for everything above.
-- `/miner.py`, `/install.sh` — served for the Pis.
+- `/miner.py`, `/install.sh` — served for the Pis. `/wallet.py` — the CLI
+  wallet for students. `/ca.crt` — the classroom CA (public).
+- `POST /api/tx` — public: anyone may broadcast a SIGNED tx (rate-limited
+  per IP; the mempool caps txs per sender and expires old ones).
+- **HTTPS copy on 8443** (`web_https_port`), same app, started when the
+  `server/certs.py` certs exist. Browsers only allow WebCrypto on HTTPS,
+  so the browser wallet works ONLY there; on plain 8080 it explains why
+  and links to 8443. Plain 8080 stays for the dashboard and sniffing labs.
+- `/wallet/selftest` — checks the browser makes the same keys, txs and
+  signatures as `tx.py` (deterministic Ed25519 test vectors).
 - Vanilla JS + CSS only, everything served locally.
+
+## Students' computers
+
+Windows 11 PCs, mixed browsers, students have admin rights. No Chromebooks.
+- CLI wallet: `curl.exe -O http://SERVER:8080/wallet.py`, then
+  `py wallet.py --server ... install` (pip from the server's `/wheels/`,
+  falls back to PyPI). Wheels come from `wallet/fetch_wheels.sh` (run it
+  while the server still has internet, before the air gap).
+- Browser wallet: students import `/ca.crt` into the Windows "Trusted Root
+  Certification Authorities" store (Current User), then use HTTPS 8443.
+- Server name: `miner.cyber-prey.com`. The HTTPS cert must name it (and the
+  IP). The range DNS or hosts files must resolve it.
 
 ## Instructor CLI (`coinctl`)
 
