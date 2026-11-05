@@ -1,9 +1,10 @@
 # Copy to rigs.toml and edit. rigs.toml holds secrets: never commit it.
 #   cp rigs.example.toml rigs.toml && chmod 640 rigs.toml
 # Make a key:  python3 -c "import secrets; print(secrets.token_hex(16))"
-# Reload without a restart:  sudo systemctl reload classcoind
 #
-# Until the admin site exists (Phase 5), this file is the rig registry.
+# This file is read ONCE: on the first start, into an EMPTY rig registry.
+# After that, manage rigs on the admin site (/admin) or with coinctl:
+#   coinctl rig add pi03        coinctl rig key pi03        coinctl rig list
 
 [rigs.pi01]
 key = "CHANGE-ME-pi01-0123456789abcdef"

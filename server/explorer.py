@@ -101,9 +101,19 @@ def addresses_in(t: Transaction) -> list[str]:
     return found
 
 
-# ---------- Names for special addresses ----------
+# ---------- Names for addresses ----------
 
-def address_label(the_chain: Chain, address: str) -> str:
+# Player aliases (address -> alias), set by the Node from the roster.
+# Only aliases are ever shown in public, never real names.
+PLAYER_ALIASES: dict[str, str] = {}
+
+
+def set_player_aliases(address_to_alias: dict[str, str]) -> None:
+    PLAYER_ALIASES.clear()
+    PLAYER_ALIASES.update(address_to_alias)
+
+
+def server_label(the_chain: Chain, address: str) -> str:
     """'MINE_ESCROW', 'admin', ... for server addresses. '' for everyone else."""
     for name, system_address in the_chain.system_addresses.items():
         if system_address == address:
@@ -111,6 +121,14 @@ def address_label(the_chain: Chain, address: str) -> str:
     if address == the_chain.admin_address:
         return "admin"
     return ""
+
+
+def address_label(the_chain: Chain, address: str) -> str:
+    """A friendly name: server account name, else the player's alias, else ''."""
+    label = server_label(the_chain, address)
+    if label != "":
+        return label
+    return PLAYER_ALIASES.get(address, "")
 
 
 def found_by(block: Block) -> str:
@@ -307,12 +325,12 @@ def richest(the_chain: Chain, count: int) -> list[dict[str, Any]]:
     """Top balances, not counting server addresses or the admin."""
     rows = []
     for address, balance in the_chain.ledger.balances.items():
-        if address_label(the_chain, address) != "":
+        if server_label(the_chain, address) != "":
             continue
         rows.append((balance, address))
     rows.sort(reverse=True)
     result = []
     for balance, address in rows[:count]:
-        result.append({"address": address, "balance": balance,
-                       "balance_coins": txmod.format_coins(balance)})
+        result.append({"address": address, "label": PLAYER_ALIASES.get(address, ""),
+                       "balance": balance, "balance_coins": txmod.format_coins(balance)})
     return result

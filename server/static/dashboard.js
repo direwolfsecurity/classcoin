@@ -130,11 +130,32 @@ function drawMoneyTable(id, rows, nameOf) {
   }
 }
 
+function drawHappening(data) {
+  const list = document.getElementById("happening");
+  list.replaceChildren();
+  for (const e of data.happening) {
+    const item = el("li");
+    item.appendChild(el("span", "event", e.note.toUpperCase()));
+    let text = ": " + e.changes;
+    if (e.end_at) text += " until " + new Date(e.end_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    item.appendChild(document.createTextNode(text));
+    list.appendChild(item);
+  }
+  if (data.happening.length === 0) list.appendChild(el("li", "muted", "No events right now."));
+  const recent = document.getElementById("recent");
+  recent.replaceChildren();
+  for (const c of data.recent_changes) {
+    recent.appendChild(el("li", "", "Block " + c.height + ": " + c.name + " " + c.old + " -> " + c.new));
+  }
+  document.getElementById("recent-title").classList.toggle("hidden", data.recent_changes.length === 0);
+}
+
 function drawAll(data) {
   drawStats(data);
+  drawHappening(data);
   drawBlocks(data.blocks);
   drawRigs(data.rigs);
-  drawMoneyTable("leaders", data.leaderboard, function (r) { return shortAddress(r.address); });
+  drawMoneyTable("leaders", data.leaderboard, function (r) { return r.label || shortAddress(r.address); });
   drawMoneyTable("system", data.system_accounts, function (r) { return r.name; });
 }
 
@@ -174,6 +195,10 @@ function listen() {
   events.addEventListener("dashboard", function (e) {
     drawAll(JSON.parse(e.data));
     setText("live", "Live, updated " + new Date().toLocaleTimeString());
+  });
+  events.addEventListener("reset", function () { location.reload(); });
+  events.addEventListener("announce", function (e) {
+    showBanner(JSON.parse(e.data).text);
   });
   events.addEventListener("block", function (e) {
     const b = JSON.parse(e.data);

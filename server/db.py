@@ -1,4 +1,4 @@
-"""SQLite storage for blocks and rig reports.
+"""SQLite storage: blocks, rig reports, and the instructor's settings.
 
 The database stores BLOCKS, not balances. On startup we replay every
 block to rebuild the balances (see load_chain). The blocks are the truth.
@@ -36,7 +36,68 @@ CREATE TABLE IF NOT EXISTS rig_reports (
     flags_at     INTEGER NOT NULL DEFAULT 0,
     status_at    INTEGER NOT NULL DEFAULT 0
 );
+
+-- ---- Instructor settings. These SURVIVE a reset. ----
+CREATE TABLE IF NOT EXISTS rigs (
+    rig_id        TEXT PRIMARY KEY,
+    key_hash      TEXT NOT NULL,      -- sha256 of the rig key. The key itself is shown once.
+    rig_class     TEXT NOT NULL,      -- "dedicated" or "city"
+    city_system   TEXT NOT NULL DEFAULT '',
+    workers       INTEGER,            -- NULL = default for the class
+    paused        INTEGER NOT NULL DEFAULT 0,
+    temp_pause_c  INTEGER,            -- NULL = use the live param
+    temp_resume_c INTEGER,
+    max_flags     INTEGER,            -- NULL = use the live param (game, Phase 6)
+    payout_pct    INTEGER NOT NULL DEFAULT 100,  -- payout multiplier in percent (game)
+    blackout      INTEGER NOT NULL DEFAULT 0,    -- 1 = this rig pays nothing (game)
+    created_at    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS players (
+    alias       TEXT PRIMARY KEY,     -- the ONLY name shown in public
+    first_name  TEXT NOT NULL,        -- real names: admin pages only
+    last_name   TEXT NOT NULL,
+    address     TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stratum_bans (
+    ip      TEXT PRIMARY KEY,
+    reason  TEXT NOT NULL DEFAULT '',
+    at      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_log (
+    id      INTEGER PRIMARY KEY,
+    at      INTEGER NOT NULL,
+    who     TEXT NOT NULL,           -- "web" or "coinctl"
+    ip      TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS hall_of_fame (
+    id          INTEGER PRIMARY KEY,
+    season      TEXT NOT NULL,
+    chain_id    TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    alias       TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL
+);
+
+-- ---- Wiped by a reset. ----
+CREATE TABLE IF NOT EXISTS scheduled_changes (
+    id         INTEGER PRIMARY KEY,
+    note       TEXT NOT NULL DEFAULT '',   -- like "GOLD RUSH"
+    changes    TEXT NOT NULL,              -- JSON of params to set at start_at
+    revert     TEXT,                       -- JSON of the old values, saved at start
+    start_at   INTEGER NOT NULL,
+    end_at     INTEGER,                    -- NULL = never change back
+    status     TEXT NOT NULL,              -- waiting, active, done, cancelled, failed
+    message    TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
 """
+
+# Tables a reset empties. Everything else (rigs, players, log, hall of fame) stays.
+RESET_TABLES = ("blocks", "rig_reports", "scheduled_changes")
 
 
 class Database:
@@ -44,7 +105,9 @@ class Database:
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(path))
+        # classcoind uses this from ONE thread (its event loop). Tests run the web app
+        # in a helper thread, so we turn off SQLite's same-thread check.
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
@@ -127,6 +190,141 @@ class Database:
             return None
         return {"flags": json.loads(row[0]), "status": json.loads(row[1]),
                 "flags_at": row[2], "status_at": row[3]}
+
+
+    # ---------- rigs (the registry) ----------
+
+    RIG_FIELDS = ("rig_id", "key_hash", "rig_class", "city_system", "workers", "paused",
+                  "temp_pause_c", "temp_resume_c", "max_flags", "payout_pct", "blackout",
+                  "created_at")
+
+    def all_rigs(self) -> list[dict]:
+        rows = self.conn.execute(
+            f"SELECT {', '.join(self.RIG_FIELDS)} FROM rigs ORDER BY rig_id").fetchall()
+        result = []
+        for row in rows:
+            result.append(dict(zip(self.RIG_FIELDS, row)))
+        return result
+
+    def save_rig(self, rig: dict) -> None:
+        """Add a rig, or replace all of its settings."""
+        values = []
+        for name in self.RIG_FIELDS:
+            values.append(rig[name])
+        marks = ", ".join("?" for _ in self.RIG_FIELDS)
+        self.conn.execute(
+            f"INSERT OR REPLACE INTO rigs ({', '.join(self.RIG_FIELDS)}) VALUES ({marks})",
+            values)
+        self.conn.commit()
+
+    def delete_rig(self, rig_id: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM rigs WHERE rig_id = ?", (rig_id,))
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    # ---------- players (the roster) ----------
+
+    PLAYER_FIELDS = ("alias", "first_name", "last_name", "address", "created_at")
+
+    def all_players(self) -> list[dict]:
+        rows = self.conn.execute(
+            f"SELECT {', '.join(self.PLAYER_FIELDS)} FROM players ORDER BY alias").fetchall()
+        result = []
+        for row in rows:
+            result.append(dict(zip(self.PLAYER_FIELDS, row)))
+        return result
+
+    def save_player(self, player: dict) -> None:
+        values = []
+        for name in self.PLAYER_FIELDS:
+            values.append(player[name])
+        self.conn.execute(
+            f"INSERT OR REPLACE INTO players ({', '.join(self.PLAYER_FIELDS)}) "
+            "VALUES (?, ?, ?, ?, ?)", values)
+        self.conn.commit()
+
+    def delete_player(self, alias: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM players WHERE alias = ?", (alias,))
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    # ---------- stratum bans ----------
+
+    def banned_ips(self) -> dict[str, str]:
+        rows = self.conn.execute("SELECT ip, reason FROM stratum_bans").fetchall()
+        result = {}
+        for ip, reason in rows:
+            result[ip] = reason
+        return result
+
+    def ban_ip(self, ip: str, reason: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO stratum_bans (ip, reason, at) VALUES (?, ?, ?)",
+                          (ip, reason, int(time.time())))
+        self.conn.commit()
+
+    def unban_ip(self, ip: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM stratum_bans WHERE ip = ?", (ip,))
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    # ---------- admin log (append only) ----------
+
+    def log_admin(self, who: str, ip: str, action: str, detail: str) -> None:
+        self.conn.execute("INSERT INTO admin_log (at, who, ip, action, detail) "
+                          "VALUES (?, ?, ?, ?, ?)", (int(time.time()), who, ip, action, detail))
+        self.conn.commit()
+
+    def admin_log(self, limit: int) -> list[dict]:
+        rows = self.conn.execute("SELECT at, who, ip, action, detail FROM admin_log "
+                                 "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        result = []
+        for at, who, ip, action, detail in rows:
+            result.append({"at": at, "who": who, "ip": ip, "action": action, "detail": detail})
+        return result
+
+    # ---------- scheduled param changes ----------
+
+    SCHEDULE_FIELDS = ("id", "note", "changes", "revert", "start_at", "end_at", "status",
+                       "message", "created_at")
+
+    def add_schedule(self, note: str, changes: dict, start_at: int, end_at: int | None) -> int:
+        cursor = self.conn.execute(
+            "INSERT INTO scheduled_changes (note, changes, start_at, end_at, status, created_at) "
+            "VALUES (?, ?, ?, ?, 'waiting', ?)",
+            (note, json.dumps(changes), start_at, end_at, int(time.time())))
+        self.conn.commit()
+        return int(cursor.lastrowid)
+
+    def schedules(self, statuses: tuple[str, ...] | None = None) -> list[dict]:
+        rows = self.conn.execute(
+            f"SELECT {', '.join(self.SCHEDULE_FIELDS)} FROM scheduled_changes "
+            "ORDER BY start_at, id").fetchall()
+        result = []
+        for row in rows:
+            item = dict(zip(self.SCHEDULE_FIELDS, row))
+            item["changes"] = json.loads(item["changes"])
+            if item["revert"] is not None:
+                item["revert"] = json.loads(item["revert"])
+            if statuses is None or item["status"] in statuses:
+                result.append(item)
+        return result
+
+    def update_schedule(self, schedule_id: int, status: str, message: str = "",
+                        revert: dict | None = None) -> None:
+        if revert is None:
+            self.conn.execute("UPDATE scheduled_changes SET status = ?, message = ? WHERE id = ?",
+                              (status, message, schedule_id))
+        else:
+            self.conn.execute("UPDATE scheduled_changes SET status = ?, message = ?, revert = ? "
+                              "WHERE id = ?", (status, message, json.dumps(revert), schedule_id))
+        self.conn.commit()
+
+def wipe_for_reset(db: Database) -> None:
+    """Delete chain and game data. Rigs, players, the log and the Hall of Fame stay."""
+    for table in RESET_TABLES:
+        db.conn.execute(f"DELETE FROM {table}")   # table names come from our own list
+    db.conn.execute("DELETE FROM meta WHERE key = 'chain_id'")
+    db.conn.commit()
 
 
 def load_chain(db: Database) -> Chain | None:

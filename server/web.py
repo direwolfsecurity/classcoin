@@ -24,7 +24,7 @@ from fastapi.templating import Jinja2Templates
 
 import explorer
 import tx as txmod
-from node import Node, SubmitError
+from node import CLOSE_EVENT, Node, SubmitError
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -448,6 +448,8 @@ async def event_stream(node: Node, queue: asyncio.Queue):
             except asyncio.TimeoutError:
                 yield ": keep-alive\n\n"   # a line starting with ":" is a comment
                 continue
+            if event == CLOSE_EVENT:
+                return             # the server is shutting down: end politely
             yield sse_message(event, data)
     finally:
         node.feed.unsubscribe(queue)

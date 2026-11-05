@@ -7,8 +7,8 @@ chain at a time.
 
 Run it:
   /opt/classcoin/venv/bin/python /opt/classcoin/server/classcoind.py
-Re-read rigs.toml, the [node_api] part of config.toml and api_clients.toml,
-without a restart:
+Re-read the rig registry, the [node_api] part of config.toml and api_clients.toml,
+without a restart (rigs are managed on the admin site or with coinctl):
   sudo systemctl reload classcoind     (sends SIGHUP)
 Other config.toml settings (ports, data folder) need a restart.
 """
@@ -24,12 +24,13 @@ import signal
 import socket
 import ssl
 import sys
-import time
 import tomllib
 from pathlib import Path
 
 import uvicorn
 
+import admin as adminmod
+import adminweb
 import certs
 import chain
 import db as dbmod
@@ -46,6 +47,7 @@ HERE = Path(__file__).resolve().parent
 KEYS_FILE = "server_keys.json"
 KEY_NAMES = ("admin",) + chain.SYSTEM_NAMES
 DASHBOARD_PUSH_SECONDS = 5   # live dashboard refresh (rig temps, speeds)
+SCHEDULE_TICK_SECONDS = 2    # how often scheduled param changes are checked
 # Node API encryption. A server setting in config.toml, changed live with
 # `sudo systemctl reload classcoind`. Default "off" ON PURPOSE (MITM lab).
 TLS_MODES = ("off", "tls", "mtls")
@@ -72,6 +74,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--node-api-port", type=int, help="Node API port")
     parser.add_argument("--node-api-tls", choices=TLS_MODES, help="Node API encryption")
     parser.add_argument("--tls-dir", help="folder with ca.crt and node-api.crt/.key")
+    parser.add_argument("--admin-allow", help="admin IP allowlist file")
     return parser.parse_args(argv)
 
 
@@ -104,6 +107,10 @@ def load_settings(args: argparse.Namespace) -> dict:
     }
     settings["tls_dir"] = Path(args.tls_dir or node_api.get(
         "tls_dir", str(settings["data_dir"] / "tls")))
+    admin_settings = config.get("admin", {})
+    settings["admin_allow_file"] = Path(args.admin_allow or admin_settings.get(
+        "allow_file", str(HERE / "admin_allow.txt")))
+    settings["admin_require_https"] = bool(admin_settings.get("require_https", True))
     return settings
 
 
@@ -148,14 +155,8 @@ def open_chain(database: dbmod.Database, keys: dict[str, str], genesis_difficult
         if the_chain.admin_address != address_of(keys["admin"]):
             log.warning("WARNING: server_keys.json does not match this chain's admin.")
         return the_chain
-    system = {}
-    for name in chain.SYSTEM_NAMES:
-        system[name] = address_of(keys[name])
-    target = max(1, chain.MAX_TARGET // max(1, genesis_difficulty))
-    genesis = chain.make_genesis(chain.new_chain_id(), address_of(keys["admin"]),
-                                 system, int(time.time()), chain.target_to_bits(target))
     log.info("No chain found. Started a NEW chain.")
-    return dbmod.start_chain(database, genesis)
+    return dbmod.start_chain(database, adminmod.new_genesis(keys, genesis_difficulty))
 
 
 def friendly(number: float) -> str:
@@ -167,10 +168,10 @@ def friendly(number: float) -> str:
 
 def make_block_handler(node: Node, pool: StratumServer):
     """Return the function the pool calls after it adds a block."""
-    the_chain = node.chain
 
     def on_block(block: Block, how: str, session: Session) -> None:
         node.block_added(block, how)
+        the_chain = node.chain   # read it each time: a reset swaps in a new chain
         coinbase = block.txs[0]
         entry = the_chain.get(block.hash_hex())
         height = entry.height if entry else "?"
@@ -390,17 +391,32 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     keys = load_or_make_keys(settings["data_dir"])
     the_chain = open_chain(database, keys, settings["genesis_difficulty"])
     node = Node(the_chain, database, settings["coin_name"])
-    rigs = stratum.load_rigs(settings["rigs_file"])
-    pool = StratumServer(the_chain, database, rigs, settings["start_share_difficulty"],
+    pool = StratumServer(the_chain, database, {}, settings["start_share_difficulty"],
                          settings["max_line_bytes"])
     node.pool = pool
-    pool.tx_source = node.mempool.txs
+
+    def mempool_txs() -> list:
+        return node.mempool.txs()   # always the CURRENT mempool (a reset makes a new one)
+
+    pool.tx_source = mempool_txs
     pool.on_block = make_block_handler(node, pool)
+    admin = adminmod.Admin(node, keys, settings["data_dir"], settings["genesis_difficulty"])
+    try:
+        admin.import_rigs_file(settings["rigs_file"])
+    except stratum.RigFileError as err:
+        log.error("rigs.toml has a mistake, not imported: %s", err)
+    admin.load_rigs_into_pool()
+    admin.restore_pause_setting()
+    rigs = pool.rigs
 
     https_options = web_https_options(settings)
     https_port = settings["web_https_port"] if https_options else None
     web_app = web.make_web_app(node, https_port, settings["tls_dir"] / certs.CA_CERT,
                                settings["downloads_dir"] / "wheels")
+    token = adminweb.load_or_make_token(settings["data_dir"] / "admin_token")
+    auth = adminweb.AdminAuth(token, adminweb.AllowList(settings["admin_allow_file"]),
+                              settings["admin_require_https"])
+    adminweb.install(web_app, admin, auth)
     web_servers = []
     web_servers.append(await start_http(web_app, settings["web_host"],
                                         settings["web_port"], "Web site"))
@@ -427,15 +443,20 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     loop.add_signal_handler(signal.SIGTERM, stop.set)
     loop.add_signal_handler(signal.SIGINT, stop.set)
 
+    ticker = loop.create_task(tick_schedules_forever(admin))
+
     def on_sighup() -> None:
-        """`systemctl reload`: re-read rigs.toml, config.toml [node_api], api_clients.toml."""
-        reload_rigs(pool, settings["rigs_file"])
+        """`systemctl reload`: re-read the rig registry, config.toml [node_api], api_clients.toml."""
+        admin.load_rigs_into_pool()
         loop.create_task(node_api.reload(args))
 
     loop.add_signal_handler(signal.SIGHUP, on_sighup)
     await stop.wait()
     log.info("Stopping.")
     pusher.cancel()
+    ticker.cancel()
+    node.feed.close_all()          # end live dashboard streams before the web servers stop
+    await asyncio.sleep(0.2)
     for web_server, web_task in web_servers:
         web_server.should_exit = True
     await node_api.stop()
@@ -445,15 +466,14 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     database.close()
 
 
-def reload_rigs(pool: StratumServer, path: Path) -> None:
-    """SIGHUP: read rigs.toml again. A broken file keeps the old list."""
-    try:
-        rigs = stratum.load_rigs(path)
-    except stratum.RigFileError as err:
-        log.error("rigs.toml has a mistake, keeping the old rig list: %s", err)
-        return
-    pool.set_rigs(rigs)
-    log.info("Reloaded rigs: %s", ", ".join(sorted(rigs)) or "none")
+async def tick_schedules_forever(admin: adminmod.Admin) -> None:
+    """Start and end scheduled param changes on time."""
+    while True:
+        await asyncio.sleep(SCHEDULE_TICK_SECONDS)
+        try:
+            admin.tick()
+        except Exception:
+            log.exception("schedule tick failed (will try again)")
 
 
 def main() -> None:

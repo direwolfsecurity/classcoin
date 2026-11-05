@@ -81,6 +81,9 @@ table { border-collapse: collapse; width: 100%; }
   padding: 10px 16px; border-radius: 10px; margin-bottom: 12px; text-align: center;
 }
 .live { color: var(--muted); font-size: 0.7em; text-align: right; }
+.happening { margin: 4px 0 8px; padding-left: 1.2em; }
+.happening li { margin: 2px 0; }
+.happening .event { color: var(--accent); font-weight: 800; }
 @media (max-width: 900px) {
   .grid { grid-template-columns: 1fr; }
   .search { margin-left: 0; }

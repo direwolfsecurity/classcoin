@@ -14,6 +14,7 @@ from typing import Any
 
 import chain
 import explorer
+import params
 import tx as txmod
 from chain import Block, Chain
 from db import Database
@@ -24,6 +25,8 @@ from tx import TxError
 log = logging.getLogger("node")
 
 MAX_LIVE_CLIENTS = 200      # most browsers watching live updates at once
+CLOSE_EVENT = "close"       # tells a live stream to end (server shutting down)
+RECENT_CHANGES_SHOWN = 5    # rule changes listed on the dashboard
 LIVE_QUEUE_SIZE = 50        # events waiting for one slow browser
 
 
@@ -52,6 +55,13 @@ class LiveFeed:
     def unsubscribe(self, queue: asyncio.Queue) -> None:
         self.queues.discard(queue)
 
+    def close_all(self) -> None:
+        """Shutting down: tell every stream to end, so nothing is cut off mid-way."""
+        for queue in list(self.queues):
+            if queue.full():
+                queue.get_nowait()       # make room for the goodbye
+            queue.put_nowait((CLOSE_EVENT, {}))
+
     def publish(self, event: str, data: dict[str, Any]) -> None:
         """Send one event to every listener. Never waits."""
         for queue in list(self.queues):
@@ -70,6 +80,39 @@ class Node:
         self.index = ChainIndex(the_chain)
         self.feed = LiveFeed()
         self.pool: Any = None   # the StratumServer, set by classcoind
+        self.alias_to_address: dict[str, str] = {}
+        self.load_aliases()
+
+    # ---------- Aliases (from the roster) ----------
+
+    def load_aliases(self) -> None:
+        """Read player aliases from the database. Call again after the roster changes."""
+        self.alias_to_address = {}
+        address_to_alias = {}
+        for player in self.db.all_players():
+            if player["address"] != "":
+                self.alias_to_address[player["alias"]] = player["address"]
+                address_to_alias[player["address"]] = player["alias"]
+        explorer.set_player_aliases(address_to_alias)
+
+    def resolve(self, address_or_alias: str) -> str | None:
+        """An address for this text: it IS an address, or it is a player's alias."""
+        text = address_or_alias.strip().lower()
+        if txmod.is_address(text):
+            return text
+        return self.alias_to_address.get(text)
+
+    # ---------- Reset and restore ----------
+
+    def replace_chain(self, new_chain: Chain) -> None:
+        """Switch everything to a different chain (after a reset or a restore)."""
+        self.chain = new_chain
+        self.mempool = Mempool(new_chain)
+        self.index = ChainIndex(new_chain)
+        if self.pool is not None:
+            self.pool.replace_chain(new_chain)
+        self.feed.publish("reset", {"chain_id": new_chain.chain_id})
+        self.publish_dashboard()
 
     # ---------- Transactions ----------
 
@@ -100,7 +143,24 @@ class Node:
         summary = explorer.block_summary(self.chain, entry)
         summary["how"] = how
         self.feed.publish("block", summary)
+        self.announce_rule_changes(block)
         self.publish_dashboard()
+
+    def announce_rule_changes(self, block: Block) -> None:
+        """A governance tx in this block? Tell the projector and the log."""
+        for t in block.txs[1:]:
+            if t.type != txmod.GOVERNANCE:
+                continue
+            try:
+                changes = params.parse_changes(t.memo)
+            except params.ParamError:
+                continue
+            parts = []
+            for name, value in changes.items():
+                parts.append(f"{name} = {params.show_value(name, value)}")
+            text = "RULE CHANGE: " + ", ".join(parts)
+            log.info("%s (starts with the next block)", text)
+            self.feed.publish("announce", {"text": text})
 
     def publish_dashboard(self) -> None:
         """Push fresh dashboard numbers to every live browser (if any are watching)."""
@@ -144,14 +204,15 @@ class Node:
 
     def address_info(self, address: str, since_height: int = 0, limit: int = 500,
                      newest_first: bool = False) -> dict[str, Any] | None:
-        """Balance, nonce and history for an address. None if it is not an address.
+        """Balance, nonce and history for an address or alias. None if neither.
 
         History is oldest first, the first `limit` txs from since_height.
         With newest_first, it is the newest `limit` txs, newest first.
         """
-        address = address.strip().lower()
-        if not txmod.is_address(address):
+        found = self.resolve(address)
+        if found is None:
             return None
+        address = found
         ledger = self.chain.ledger
         pairs = self.index.txs_for(address, since_height)
         truncated = len(pairs) > limit
@@ -271,7 +332,29 @@ class Node:
             "rigs": self.rig_map(),
             "leaderboard": explorer.richest(self.chain, 10),
             "system_accounts": explorer.system_accounts(self.chain),
+            "happening": self.happening_now(),
+            "recent_changes": self.recent_rule_changes(),
         }
+
+    def happening_now(self) -> list[dict[str, Any]]:
+        """Scheduled events running right now, like GOLD RUSH until 13:15."""
+        result = []
+        for item in self.db.schedules(("active",)):
+            parts = []
+            for name, value in item["changes"].items():
+                parts.append(f"{name} = {params.show_value(name, value)}")
+            result.append({"note": item["note"] or "Scheduled change",
+                           "changes": ", ".join(parts), "end_at": item["end_at"]})
+        return result
+
+    def recent_rule_changes(self) -> list[dict[str, Any]]:
+        """The last few param changes on the chain, newest first."""
+        result = []
+        for change in reversed(self.chain.params.history[-RECENT_CHANGES_SHOWN:]):
+            result.append({"height": change.height, "name": change.name,
+                           "old": params.show_value(change.name, change.old_value),
+                           "new": params.show_value(change.name, change.new_value)})
+        return result
 
 
 # ---------- Cleaning what rigs report ----------

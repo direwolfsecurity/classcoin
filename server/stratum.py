@@ -14,6 +14,7 @@ Flow for one miner:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
@@ -54,7 +55,9 @@ ERR_UNAUTHORIZED = 24
 ERR_NOT_SUBSCRIBED = 25
 
 
-# ---------- Rig registry (rigs.toml, until the admin site exists) ----------
+# ---------- Rig registry ----------
+# Rigs live in the database and are managed on the admin site / coinctl.
+# rigs.toml is read only ONCE, to fill an empty registry on the first start.
 
 class RigFileError(ValueError):
     """Something is wrong in rigs.toml."""
@@ -65,13 +68,54 @@ class Rig:
     """One registered Pi."""
 
     rig_id: str
-    key: str
+    key_hash: str                     # sha256 of the rig key (we never keep the key)
     rig_class: str
     city_system: str = ""
     workers: int | None = None        # None = default for the class
     paused: bool = False
     temp_pause_c: int | None = None   # None = use the live param
     temp_resume_c: int | None = None
+    max_flags: int | None = None      # game settings (Phase 6)
+    payout_pct: int = 100
+    blackout: bool = False
+
+
+def hash_rig_key(key: str) -> str:
+    """We store only a hash, so a stolen database does not give away rig keys."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def new_rig_key() -> str:
+    """A fresh random rig key (shown to the instructor once)."""
+    return secrets.token_hex(16)
+
+
+def rig_from_row(row: dict) -> Rig:
+    """Build a Rig from a database row."""
+    return Rig(
+        rig_id=row["rig_id"],
+        key_hash=row["key_hash"],
+        rig_class=row["rig_class"],
+        city_system=row["city_system"],
+        workers=row["workers"],
+        paused=bool(row["paused"]),
+        temp_pause_c=row["temp_pause_c"],
+        temp_resume_c=row["temp_resume_c"],
+        max_flags=row["max_flags"],
+        payout_pct=row["payout_pct"],
+        blackout=bool(row["blackout"]),
+    )
+
+
+def rig_to_row(rig: Rig, created_at: int) -> dict:
+    """The database row for a Rig."""
+    return {
+        "rig_id": rig.rig_id, "key_hash": rig.key_hash, "rig_class": rig.rig_class,
+        "city_system": rig.city_system, "workers": rig.workers, "paused": int(rig.paused),
+        "temp_pause_c": rig.temp_pause_c, "temp_resume_c": rig.temp_resume_c,
+        "max_flags": rig.max_flags, "payout_pct": rig.payout_pct,
+        "blackout": int(rig.blackout), "created_at": created_at,
+    }
 
 
 def is_rig_id(text: str) -> bool:
@@ -111,7 +155,7 @@ def _make_rig(rig_id: str, data: Any) -> Rig:
         raise RigFileError(f"rig {rig_id}: paused must be true or false")
     return Rig(
         rig_id=rig_id,
-        key=key,
+        key_hash=hash_rig_key(key),
         rig_class=rig_class,
         city_system=str(data.get("city_system", "")),
         workers=_optional_int(rig_id, data, "workers", 0, 64),
@@ -219,6 +263,8 @@ class StratumServer:
         self.server: asyncio.AbstractServer | None = None
         # Whole-network pause. A server setting, never stored on-chain.
         self.network_paused = False
+        # IPs the instructor banned from the pool (ip -> reason).
+        self.banned_ips: dict[str, str] = {}
         # Where block templates get their txs (the mempool). None = coinbase only.
         self.tx_source: Callable[[], list[txmod.Transaction]] | None = None
 
@@ -263,6 +309,10 @@ class StratumServer:
             share_difficulty=self.start_share_difficulty,
             vardiff_start=time.time(),
         )
+        if session.peer in self.banned_ips:
+            log.info("Refused banned IP %s", session.peer)
+            writer.close()
+            return
         self.sessions.add(session)
         try:
             await self._read_loop(session, reader)
@@ -405,7 +455,8 @@ class StratumServer:
         """Check a rig key. compare_digest takes the same time for any wrong key."""
         # LAB TOGGLE: require_rig_key. False = anyone can log in as any rig.
         if self.chain.params.get("require_rig_key"):
-            if not hmac.compare_digest(password.encode("utf-8"), rig.key.encode("utf-8")):
+            presented = hash_rig_key(password)
+            if not hmac.compare_digest(presented.encode("ascii"), rig.key_hash.encode("ascii")):
                 log.info("Wrong key for rig %s from %s", rig.rig_id, session.peer)
                 raise StratumError(ERR_UNAUTHORIZED, "unknown rig or wrong key")
         session.rig = rig
@@ -669,6 +720,29 @@ class StratumServer:
             session.last_config = config
             self._notify(session, "rig.config", [config])
 
+    def kick(self, rig_id: str = "", ip: str = "") -> int:
+        """Disconnect every session of a rig, or from an IP. Returns how many."""
+        count = 0
+        for session in list(self.sessions):
+            same_rig = rig_id != "" and session.rig is not None and session.rig.rig_id == rig_id
+            same_ip = ip != "" and session.peer == ip
+            if same_rig or same_ip:
+                session.writer.close()
+                count += 1
+        return count
+
+    def replace_chain(self, new_chain: Chain) -> None:
+        """After a reset or restore: forget all old work and send fresh jobs."""
+        self.chain = new_chain
+        self.all_jobs.clear()
+        for session in list(self.sessions):
+            session.jobs.clear()
+            if session.rig is not None:
+                session.payout_to = new_chain.system_addresses["MINE_ESCROW"]
+            elif session.authorized and not new_chain.params.get("allow_personal_miners"):
+                session.writer.close()   # personal mining is off by default on a new chain
+        self.broadcast_jobs(clean=True)
+
     def set_rigs(self, rigs: dict[str, Rig]) -> None:
         """Use a new rig list (after rigs.toml is reloaded)."""
         self.rigs = rigs
@@ -676,7 +750,7 @@ class StratumServer:
             if session.rig is None:
                 continue
             new = rigs.get(session.rig.rig_id)
-            if new is None or new.key != session.rig.key:
+            if new is None or new.key_hash != session.rig.key_hash:
                 log.info("%s was removed or got a new key. Disconnecting.", session.name())
                 session.writer.close()
                 continue

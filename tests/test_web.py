@@ -158,3 +158,17 @@ def test_slow_viewer_never_blocks(node: Node) -> None:
         assert queue.full()
 
     asyncio.run(run())
+
+
+def test_close_all_ends_streams_politely(node: Node) -> None:
+    async def run() -> list[str]:
+        queue = node.feed.subscribe()
+        stream = web.event_stream(node, queue)
+        got = [await stream.__anext__(), await stream.__anext__()]
+        node.feed.close_all()
+        with pytest.raises(StopAsyncIteration):
+            await stream.__anext__()
+        assert len(node.feed.queues) == 0
+        return got
+
+    asyncio.run(run())

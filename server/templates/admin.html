@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Admin - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+
+<section id="login" class="panel hidden">
+  <h2>Log in</h2>
+  <p class="muted">The admin token is in <span class="mono">/opt/classcoin/data/admin_token</span> on the server.</p>
+  <p><input id="token" type="password" class="wide-input mono" autocomplete="off"> <button id="login-btn">Log in</button></p>
+  <p id="login-msg" class="warn"></p>
+</section>
+
+<div id="app" class="hidden">
+  <p id="flash" class="banner hidden"></p>
+
+  <section class="panel">
+    <h2>Status</h2>
+    <table class="facts" id="status"></table>
+    <p><button id="pause-btn">Pause mining</button> <button id="resume-btn">Resume mining</button>
+       <button id="logout-btn">Log out</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>Live parameters</h2>
+    <p class="muted">A change is a governance transaction signed by the admin key. It starts with
+    the block AFTER the one that holds it. Coins are typed as coins (like 100 or 0.5),
+    lists with commas, yes/no settings as true or false.</p>
+    <table class="list">
+      <thead><tr><th>Name</th><th>What it does</th><th>Now</th><th>New value</th><th></th></tr></thead>
+      <tbody id="params"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Scheduled changes</h2>
+    <p class="muted">Example: block_reward = 100 from 13:00 to 13:15, note "GOLD RUSH". It changes back by itself.</p>
+    <p>
+      <select id="sch-name"></select>
+      = <input id="sch-value" maxlength="200">
+      from <input id="sch-start" type="datetime-local">
+      to <input id="sch-end" type="datetime-local"> (empty = keep it)
+      note <input id="sch-note" maxlength="40">
+      <button id="sch-add">Schedule</button>
+    </p>
+    <table class="list">
+      <thead><tr><th>#</th><th>Note</th><th>Changes</th><th>Start</th><th>End</th><th>Status</th><th></th></tr></thead>
+      <tbody id="schedules"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Rigs</h2>
+    <p>Add: <input id="rig-id" placeholder="pi03" maxlength="20">
+      <select id="rig-class"><option>dedicated</option><option>city</option></select>
+      <input id="rig-city" placeholder="city system (like DCC train control)" maxlength="60">
+      <button id="rig-add">Add rig</button></p>
+    <p id="rig-key" class="warn mono wrap"></p>
+    <table class="list">
+      <thead><tr><th>Rig</th><th>Online</th><th>Class</th><th>City system</th><th>Workers</th><th>Paused</th>
+        <th>Pause C</th><th>Resume C</th><th>Max flags</th><th>Payout %</th><th>Blackout</th><th></th></tr></thead>
+      <tbody id="rigs"></tbody>
+    </table>
+    <p class="muted">Empty box = use the default. Payout % and blackout are used by the game (Phase 6).</p>
+    <h2>Pool bans</h2>
+    <p><input id="ban-ip" placeholder="IP address" maxlength="45"> <input id="ban-reason" placeholder="reason" maxlength="40">
+      <button id="ban-btn">Ban</button></p>
+    <table class="list"><tbody id="bans"></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Players</h2>
+    <p class="warn">Real names are shown ONLY here. Public pages and the projector show aliases only.</p>
+    <p>Import roster CSV (header: first,last,alias): <input id="roster-file" type="file" accept=".csv,text/csv">
+      <button id="roster-btn">Import</button></p>
+    <p>Add: <input id="pl-alias" placeholder="alias" maxlength="20"> <input id="pl-first" placeholder="first" maxlength="40">
+      <input id="pl-last" placeholder="last" maxlength="40"> <input id="pl-address" placeholder="address (optional)" maxlength="42" class="mono">
+      <button id="pl-add">Add player</button></p>
+    <table class="list">
+      <thead><tr><th>Alias</th><th>First</th><th>Last</th><th>Address</th><th>Coins</th><th></th></tr></thead>
+      <tbody id="players"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Send coins from CENTRAL_BANK</h2>
+    <p class="muted">A real, public, on-chain transfer. Also how you fund Rosenbank (memo RESERVE).</p>
+    <p>To <input id="ad-to" placeholder="address or alias" maxlength="42" class="mono">
+      amount <input id="ad-amount" maxlength="20"> memo <input id="ad-memo" maxlength="64">
+      <button id="ad-btn">Send</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>Danger zone</h2>
+    <p>Snapshot: <input id="snap-name" placeholder="name (optional)" maxlength="40"> <button id="snap-btn">Take snapshot</button></p>
+    <table class="list"><tbody id="snapshots"></tbody></table>
+    <p class="warn">RESET wipes every coin and block and starts a new chain. Rigs, players and the
+      Hall of Fame stay. A snapshot is taken first.</p>
+    <p>Type RESET: <input id="reset-word" maxlength="5"> <button id="reset-btn">Reset everything</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>Admin log</h2>
+    <table class="list">
+      <thead><tr><th>Time</th><th>Who</th><th>IP</th><th>Action</th><th>Detail</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/admin.js"></script>{% endblock %}

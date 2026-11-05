@@ -70,13 +70,13 @@ def _define() -> dict[str, Param]:
               "Force this difficulty for every block. 0 means automatic.",
               "chain", 0, 10**15),
         Param("block_reward", COINS, 50 * COIN,
-              "New coins in each block (before halving), in base units.",
+              "New coins in each block (before halving).",
               "chain", 0, 1000 * COIN),
         Param("halving_interval", INT, 0,
               "Cut the block reward in half every this many blocks. 0 means never.",
               "chain", 0, 10_000_000),
         Param("min_fee", COINS, COIN // 100,
-              "Smallest fee a transfer or burn may pay, in base units.",
+              "Smallest fee a transfer or burn may pay.",
               "chain", 0, 10 * COIN),
         # ---- Stratum (pool) ----
         Param("share_target_seconds", INT, 10,
@@ -118,18 +118,18 @@ def _define() -> dict[str, Param]:
               "In time_weighted mode, hold time stops counting after this many minutes.",
               "game", 1, 10_080),
         Param("baseline_income_per_block", COINS, COIN // 2,
-              "Every player's collector gets this much each block, in base units.",
+              "Every player's collector gets this much each block.",
               "game", 0, 100 * COIN),
         Param("collector_cap", COINS, 500 * COIN,
-              "Most a collector can hold before new income is lost, in base units.",
+              "Most a collector can hold before new income is lost.",
               "game", 0, 1_000_000 * COIN),
         Param("vault_capacity", COINS_LIST,
               [1000 * COIN, 2500 * COIN, 6000 * COIN, 15000 * COIN],
-              "Vault size for each level (L1, L2, ...), in base units.",
+              "Vault size for each level (L1, L2, ...).",
               "game", 0, 10_000_000 * COIN, min_items=1, max_items=20),
         Param("vault_upgrade_cost", COINS_LIST,
               [0, 600 * COIN, 1800 * COIN, 5000 * COIN],
-              "Price to reach each vault level, in base units. These coins are burned.",
+              "Price to reach each vault level. These coins are burned.",
               "game", 0, 10_000_000 * COIN, min_items=1, max_items=20),
         Param("shield_minutes", INT, 120,
               "After losing a flag, a player is protected for this many minutes.",
@@ -147,10 +147,10 @@ def _define() -> dict[str, Param]:
               "Miners start again below this temperature (Celsius).",
               "game", 30, 78),
         Param("bounty_min", COINS, 1 * COIN,
-              "Smallest bounty a player can post, in base units.",
+              "Smallest bounty a player can post.",
               "game", 0, 1_000_000 * COIN),
         Param("bounty_max", COINS, 1000 * COIN,
-              "Largest bounty a player can post, in base units.",
+              "Largest bounty a player can post.",
               "game", 0, 1_000_000 * COIN),
         Param("unclaimed_after_days", INT, 7,
               "Collector coins not collected for this many days go to CENTRAL_BANK.",
@@ -280,6 +280,74 @@ def parse_changes(memo: str) -> dict[str, Any]:
 def changes_to_memo(changes: dict[str, Any]) -> str:
     """Write parameter changes as compact JSON for a governance memo."""
     return json.dumps(changes, sort_keys=True, separators=(",", ":"))
+
+
+def _format_coins(units: int) -> str:
+    """Base units as coins, like 150000000 -> '1.5' (same as tx.format_coins)."""
+    whole = units // COIN
+    part = units % COIN
+    if part == 0:
+        return str(whole)
+    return f"{whole}." + str(part).rjust(8, "0").rstrip("0")
+
+
+def _parse_coins(text: str) -> int:
+    """'1.5' -> 150000000. No floats."""
+    whole, _, part = text.strip().partition(".")
+    if whole == "":
+        whole = "0"
+    if not whole.isdigit() or (part != "" and not part.isdigit()) or len(part) > 8:
+        raise ParamError(f"not a coin amount: {text!r}")
+    return int(whole) * COIN + int(part.ljust(8, "0") or "0")
+
+
+def show_value(name: str, value: Any) -> str:
+    """A value the way people read it: coins as coins, lists with commas."""
+    kind = PARAMS[name].kind
+    if kind == COINS:
+        return _format_coins(value) + " coins"
+    if kind == COINS_LIST:
+        return ", ".join(_format_coins(item) for item in value) + " coins"
+    if kind == INT_LIST:
+        return ", ".join(str(item) for item in value)
+    if kind == BOOL:
+        return "true" if value else "false"
+    return str(value)
+
+
+def read_value(name: str, text: str) -> Any:
+    """Turn what a person typed into a checked value.
+
+    Coins are typed as coins ("100" or "0.5"), lists with commas
+    ("1000, 2500"), true/false for yes/no settings.
+    """
+    if name not in PARAMS:
+        raise ParamError(f"unknown parameter: {name}")
+    kind = PARAMS[name].kind
+    text = text.strip()
+    value: Any
+    if kind == INT:
+        if not text.lstrip("-").isdigit():
+            raise ParamError(f"{name} must be a whole number")
+        value = int(text)
+    elif kind == COINS:
+        value = _parse_coins(text)
+    elif kind == BOOL:
+        if text.lower() not in ("true", "false", "on", "off", "yes", "no", "1", "0"):
+            raise ParamError(f"{name} must be true or false")
+        value = text.lower() in ("true", "on", "yes", "1")
+    elif kind == CHOICE:
+        value = text
+    else:
+        items = [item.strip() for item in text.split(",") if item.strip() != ""]
+        if kind == COINS_LIST:
+            value = [_parse_coins(item) for item in items]
+        else:
+            for item in items:
+                if not item.isdigit():
+                    raise ParamError(f"{name} must be whole numbers separated by commas")
+            value = [int(item) for item in items]
+    return validate_value(name, value)
 
 
 @dataclass

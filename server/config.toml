@@ -7,7 +7,7 @@ name = "ClassCoin"
 
 [server]
 data_dir = "/opt/classcoin/data"          # chain.db and server_keys.json live here
-rigs_file = "/opt/classcoin/server/rigs.toml"
+rigs_file = "/opt/classcoin/server/rigs.toml"   # imported ONCE into an empty registry
 stratum_host = "0.0.0.0"
 stratum_port = 3333
 web_host = "0.0.0.0"
@@ -46,3 +46,11 @@ genesis_difficulty = 16777216
 start_share_difficulty = 65536
 # Longest line a miner may send (bytes). Stops memory attacks.
 max_line_bytes = 16384
+
+[admin]
+# Who may use /admin and coinctl. One IP or range per line, # for comments.
+# Re-read whenever it changes. No file = only the server itself (127.0.0.1).
+allow_file = "/opt/classcoin/server/admin_allow.txt"
+# The admin site works only over HTTPS (8443), except from the server itself.
+# Sniffing the lab network is in scope: never send the admin token in plain HTTP.
+require_https = true

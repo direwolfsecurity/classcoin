@@ -108,9 +108,11 @@ classcoin/
       bounties.py      # instructor + player bounties
       achievements.py  # skill badges
       events.py        # scheduled events (gold rush, etc.)
-    web.py             # FastAPI routes (port 8080)
+    web.py             # FastAPI routes (port 8080, HTTPS copy on 8443)
     nodeapi.py         # Node API (port 8332)
-    admin.py           # admin actions
+    certs.py           # classroom CA + server/client certs (no internet)
+    admin.py           # admin actions (params, schedules, rigs, players, reset...)
+    adminweb.py        # /admin site + /admin/api (allowlist, HTTPS, token)
     mqtt.py            # optional event publisher
     templates/  static/
   miner/
@@ -506,6 +508,23 @@ Windows 11 PCs, mixed browsers, students have admin rights. No Chromebooks.
   Certification Authorities" store (Current User), then use HTTPS 8443.
 - Server name: `miner.cyber-prey.com`. The HTTPS cert must name it (and the
   IP). The range DNS or hosts files must resolve it.
+
+## Admin site and coinctl: how they are locked and what reset keeps
+
+- `/admin` needs ALL of: IP in `server/admin_allow.txt`, HTTPS (8443)
+  unless the request is from the server itself, and the admin token
+  (session cookie: HttpOnly, SameSite=Strict, Secure; cookie POSTs must
+  also send `X-ClassCoin-Admin: 1` against cross-site requests). Login is
+  rate-limited. Every action goes to the append-only `admin_log` table.
+- Rigs live in the database (`rigs` table), managed on the admin site or
+  with `coinctl rig ...`. `server/rigs.toml` is imported ONCE into an empty
+  registry. Rig keys are stored as sha256 hashes and shown once.
+- `reset` KEEPS: rigs, players (roster), server keys, the admin token, the
+  admin log, the Hall of Fame. It WIPES: blocks, mempool, rig reports,
+  scheduled changes. It takes a snapshot first. Snapshots are SQLite
+  copies in `data/snapshots/`; restore takes a safety snapshot first.
+- Scheduled changes live in `scheduled_changes` (server setting); the
+  daemon sends a governance tx at the start and another to change back.
 
 ## Instructor CLI (`coinctl`)
 
