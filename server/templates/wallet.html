@@ -30,7 +30,7 @@
 
 <div id="app" class="hidden">
   <p class="warn">Your key is saved in THIS browser only. Anyone who uses this browser, or can read
-  its storage, can take your coins. Back up your key. If you clear the browser, it is gone.</p>
+  its storage, can take your {{ skin.unit }}. Back up your key. If you clear the browser, it is gone.</p>
 
   <section id="setup" class="panel hidden">
     <h2>Get started</h2>
@@ -51,11 +51,11 @@
     </div>
 
     <div class="panel">
-      <h2>Send coins</h2>
+      <h2>Send {{ skin.unit }}</h2>
       <table class="facts">
         <tr><th>To (address)</th><td><input id="s-to" class="wide-input mono" maxlength="42" autocomplete="off"></td></tr>
-        <tr><th>Amount (coins)</th><td><input id="s-amount" maxlength="20" autocomplete="off"></td></tr>
-        <tr><th>Fee (coins)</th><td><input id="s-fee" maxlength="20" autocomplete="off"></td></tr>
+        <tr><th>Amount ({{ skin.unit }})</th><td><input id="s-amount" maxlength="20" autocomplete="off"></td></tr>
+        <tr><th>Fee ({{ skin.unit }})</th><td><input id="s-fee" maxlength="20" autocomplete="off"></td></tr>
         <tr><th>Memo</th><td><input id="s-memo" class="wide-input" maxlength="64" autocomplete="off"></td></tr>
       </table>
       <p><button id="s-review">Review</button></p>

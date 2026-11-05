@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ coin_name }}{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/skin.css">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-skin="{{ skin.id }}"
+      data-resource="{{ skin.resource }}" data-unit="{{ skin.unit }}" data-produce="{{ skin.produce }}"
+      data-producing="{{ skin.producing }}" data-rig="{{ skin.rig }}" data-rigs="{{ skin.rigs }}"
+      data-flag="{{ skin.flag }}" data-flags="{{ skin.flags }}" data-collector="{{ skin.collector }}"
+      data-vault="{{ skin.vault }}">
   <header class="top">
-    <a class="brand" href="/">{{ coin_name }}</a>
+    <a class="brand" href="/"><span class="emblem">{{ skin.emblem }}</span> {{ skin.resource }}</a>
     <nav>
       <a href="/">Dashboard</a>
       <a href="/blocks">Blocks</a>
@@ -23,7 +28,7 @@
   <main>
 {% block content %}{% endblock %}
   </main>
-  <footer>Chain {{ chain_id }}</footer>
+  <footer>{{ skin.resource }} ({{ skin.symbol }}) &middot; {{ skin.tagline }} &middot; chain {{ chain_id }}</footer>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -6,6 +6,9 @@
 // from the chain or from a rig can never run as code.
 "use strict";
 
+// Words from the skin (Electricity, Water, Corn...), set on <body data-...>.
+const SKIN = document.body.dataset;
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -81,7 +84,7 @@ function drawRig(r) {
   if (r.online && (r.paused_by_server || r.paused_reasons.length > 0)) state = "paused";
   const box = el("div", "rig " + state);
   box.appendChild(el("div", "name", r.rig_id));
-  if (r.class === "city") box.appendChild(el("div", "city", "City rig: " + r.city_system));
+  if (r.class === "city") box.appendChild(el("div", "city", "City " + SKIN.rig + ": " + r.city_system));
   box.appendChild(el("div", "line", r.model));
   if (r.online) {
     const speed = r.khs === null ? "-" : friendly(r.khs) + " kH/s";
@@ -100,7 +103,7 @@ function drawRig(r) {
   if (r.online && reasons.length > 0) box.appendChild(el("div", "line warn", "Paused: " + reasons.join(", ")));
   box.appendChild(el("div", "line", "Blocks (last 100): " + r.blocks_recent));
   const flags = el("div", "flags");
-  if (r.holders.length === 0) flags.appendChild(el("div", "line muted", "No flags: the house wins"));
+  if (r.holders.length === 0) flags.appendChild(el("div", "line muted", "No " + SKIN.flags + ": the house wins"));
   for (const h of r.holders) {
     const line = el("div", h.counted ? "holder" : "holder muted");
     line.appendChild(link("/player/" + encodeURIComponent(h.alias), h.alias));
@@ -115,7 +118,7 @@ function drawRigs(rigs) {
   const area = document.getElementById("rigs");
   area.replaceChildren();
   if (rigs.length === 0) {
-    area.appendChild(el("p", "muted", "No rigs registered yet."));
+    area.appendChild(el("p", "muted", "No " + SKIN.rigs + " registered yet."));
     return;
   }
   for (const r of rigs) area.appendChild(drawRig(r));
@@ -165,8 +168,8 @@ function drawFeed(items) {
   for (const e of items) {
     let text;
     if (e.kind === "takeover") text = e.alias + " knocked " + e.other + " off " + e.rig_id;
-    else if (e.kind === "flag_lost") text = e.other + " lost their flag on " + e.rig_id;
-    else text = e.alias + " planted a flag on " + e.rig_id;
+    else if (e.kind === "flag_lost") text = e.other + " lost their " + SKIN.flag + " on " + e.rig_id;
+    else text = e.alias + " planted a " + SKIN.flag + " on " + e.rig_id;
     const item = el("li", e.kind === "takeover" ? "event" : "", text);
     item.appendChild(el("span", "muted", "  " + ago(e.at)));
     list.appendChild(item);
@@ -227,7 +230,7 @@ function listen() {
   });
   events.addEventListener("block", function (e) {
     const b = JSON.parse(e.data);
-    showBanner("NEW BLOCK #" + b.height + " found by " + b.found_by + " (" + b.reward_coins + " coins)");
+    showBanner("NEW BLOCK #" + b.height + " found by " + b.found_by + " (" + b.reward_coins + " " + SKIN.unit + ")");
   });
   events.onerror = function () { setText("live", "Connection lost. Reconnecting..."); };
 }

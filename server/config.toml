@@ -2,8 +2,11 @@
 # These are read once when classcoind starts. Live game rules are NOT here:
 # they live in params.py and change through governance transactions.
 
-[coin]
-name = "ClassCoin"
+[skin]
+# What this server's resource is called and how the site looks. Words and
+# colors only: the protocol is the same on every server. Built-in skins:
+# classcoin, electricity, water, corn, oil, research (copy one to make more).
+file = "/opt/classcoin/server/skins/classcoin.toml"
 
 [server]
 data_dir = "/opt/classcoin/data"          # chain.db and server_keys.json live here

@@ -5,7 +5,7 @@
     <tr>
       <td class="mono"><a href="/tx/{{ t.txid }}">{{ t.txid[:12] }}...</a></td>
       <td>{{ t.type }}</td>
-      <td class="mono">{% if t.from %}<a href="/address/{{ t.from }}">{{ t.from_label or t.from[:14] ~ "..." }}</a>{% else %}new coins{% endif %}</td>
+      <td class="mono">{% if t.from %}<a href="/address/{{ t.from }}">{{ t.from_label or t.from[:14] ~ "..." }}</a>{% else %}new {{ skin.unit }}{% endif %}</td>
       <td class="mono">{% if t.to %}<a href="/address/{{ t.to }}">{{ t.to_label or t.to[:14] ~ "..." }}</a>{% else %}-{% endif %}</td>
       <td>{{ t.amount_coins }}</td>
       <td>{{ t.fee_coins }}</td>

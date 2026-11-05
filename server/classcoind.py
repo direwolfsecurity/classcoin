@@ -36,6 +36,7 @@ import chain
 import db as dbmod
 import nodeapi
 import playerweb
+import skin as skinmod
 import stratum
 import tx as txmod
 import web
@@ -77,6 +78,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--node-api-tls", choices=TLS_MODES, help="Node API encryption")
     parser.add_argument("--tls-dir", help="folder with ca.crt and node-api.crt/.key")
     parser.add_argument("--admin-allow", help="admin IP allowlist file")
+    parser.add_argument("--skin", help="skin file (like server/skins/water.toml)")
     return parser.parse_args(argv)
 
 
@@ -87,7 +89,6 @@ def load_settings(args: argparse.Namespace) -> dict:
     server = config.get("server", {})
     node_api = config.get("node_api", {})
     settings = {
-        "coin_name": config.get("coin", {}).get("name", "ClassCoin"),
         "data_dir": Path(args.data_dir or server.get("data_dir", "/opt/classcoin/data")),
         "rigs_file": Path(args.rigs or server.get("rigs_file", str(HERE / "rigs.toml"))),
         "stratum_host": args.stratum_host or server.get("stratum_host", "0.0.0.0"),
@@ -113,6 +114,8 @@ def load_settings(args: argparse.Namespace) -> dict:
     settings["admin_allow_file"] = Path(args.admin_allow or admin_settings.get(
         "allow_file", str(HERE / "admin_allow.txt")))
     settings["admin_require_https"] = bool(admin_settings.get("require_https", True))
+    settings["skin_file"] = Path(args.skin or config.get("skin", {}).get(
+        "file", str(skinmod.DEFAULT_SKIN)))
     return settings
 
 
@@ -392,7 +395,13 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     database = dbmod.Database(settings["data_dir"] / "chain.db")
     keys = load_or_make_keys(settings["data_dir"])
     the_chain = open_chain(database, keys, settings["genesis_difficulty"])
-    node = Node(the_chain, database, settings["coin_name"])
+    try:
+        skin = skinmod.load_skin(settings["skin_file"])
+    except skinmod.SkinError as err:
+        log.error("Skin problem, using the ClassCoin look: %s", err)
+        skin = skinmod.Skin()
+    log.info("Skin: %s (%s, counted in %s).", skin.resource, skin.symbol, skin.unit)
+    node = Node(the_chain, database, skin.resource, skin)
     pool = StratumServer(the_chain, database, {}, settings["start_share_difficulty"],
                          settings["max_line_bytes"])
     node.pool = pool
@@ -438,7 +447,7 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
 
     await pool.start(settings["stratum_host"], settings["stratum_port"])
     log.info("%s node ready. Chain %s, height %d, difficulty %s.",
-             settings["coin_name"], the_chain.chain_id, the_chain.height,
+             skin.resource, the_chain.chain_id, the_chain.height,
              friendly(chain.difficulty(the_chain.next_bits())))
     log.info("Stratum listening on %s:%d. Rigs registered: %s.",
              settings["stratum_host"], pool.port(), ", ".join(sorted(rigs)) or "none")

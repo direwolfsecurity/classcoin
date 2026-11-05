@@ -125,7 +125,7 @@ class Game:
             text = f"{attacker} knocked {defender} off {rig_id}"
         else:
             self.store.add_event("flag_lost", rig_id, "", defender)
-            text = f"{defender} lost their flag on {rig_id}"
+            text = f"{defender} lost their {self.node.skin.flag} on {rig_id}"
         log.info("TAKEOVER: %s", text)
         self.announce(text.upper() if gained else text)
 

@@ -1,6 +1,7 @@
 # ClassCoin — Classroom Blockchain + Mining Game
 
-(Working name. Rename freely; the name lives in `server/config.toml` only.)
+(Working name. The name and look come from a SKIN file picked in
+`server/config.toml`; see "Skins: one server per resource".)
 
 A from-scratch, fully controllable proof-of-work blockchain plus a
 Clash-of-Clans-style economy game for a 12th-grade Computer Networking &
@@ -8,6 +9,32 @@ Security classroom. ~17-19 students, a smaller number of
 Raspberry Pi 4 mining rigs that students fight over. The instructor must be
 able to change almost anything live and wipe everything back to zero coins
 at any time.
+
+## Skins: one server per resource
+
+The mining process stands in for ANY resource. The same software runs as
+ClassCoin, Electricity, Water, Corn, Crude Oil or Research Credits: one
+Ubuntu server per resource, each branded by a skin
+(`server/skins/*.toml`, chosen with `[skin] file` in config.toml or
+`--skin`). A skin sets words (resource, unit, symbol, produce/producing,
+rig(s), flag(s), collector, vault, emblem, tagline) and colors only.
+
+- **A skin NEVER changes the protocol.** Signing prefixes, header, address
+  format and the Node API are identical everywhere. Every server is its
+  own chain with its own chain_id, so nothing signed for one resource can
+  be replayed on another.
+- **One key, one address, every resource** (instructor decision): a
+  student's address is the same on all servers, with separate balances.
+- Student-facing text must use the skin words (templates get `skin`, JS
+  reads `document.body.dataset`, colors come from `/skin.css`). JSON
+  field names (`amount_coins`, ...) are API and stay as they are.
+  `tests/test_skin.py` renders the student pages as Water and fails if the
+  word "coin" shows. Instructor pages (admin, coinctl) may say "coins".
+- `/api/info` and the Node API `/v1/info` report `resource`, `symbol`,
+  `unit`, so wallets and Rosenbank can label each chain.
+- Economics differ through live params (reward, halving, caps, events).
+  Later, NOT built yet: spoilage (balances that decay: a chain rule) and
+  recipes across resources (a separate service, like the bank).
 
 ## Two parts, one repo
 
@@ -109,6 +136,8 @@ classcoin/
       bounties.py      # instructor + player bounties
       achievements.py  # skill badges
       events.py        # scheduled events (gold rush, etc.)
+    skin.py            # skins: words + colors (never the protocol)
+    skins/             # classcoin, electricity, water, corn, oil, research
     web.py             # FastAPI routes (port 8080, HTTPS copy on 8443)
     nodeapi.py         # Node API (port 8332)
     certs.py           # classroom CA + server/client certs (no internet)

@@ -6,6 +6,7 @@
   --text: #e6edf3;
   --muted: #8b98a5;
   --accent: #f5b301;
+  --accent-text: #000;   /* text on top of the accent color (skins change both) */
   --good: #3fb950;
   --bad: #f85149;
   --link: #58a6ff;
@@ -31,6 +32,10 @@ footer { color: var(--muted); font-size: 0.8em; padding: 16px 24px; text-align: 
   padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 800; font-size: 1.3em; color: var(--accent); }
+.brand .emblem {
+  background: var(--accent); color: var(--accent-text); border-radius: 6px;
+  padding: 1px 7px; font-size: 0.75em; vertical-align: middle;
+}
 .top nav { display: flex; gap: 18px; }
 .search { margin-left: auto; }
 .search input {
@@ -73,7 +78,7 @@ table { border-collapse: collapse; width: 100%; }
 .rig.paused { border-color: var(--accent); }
 .rig .hot { color: var(--bad); font-weight: 700; }
 .banner {
-  background: var(--accent); color: #000; font-weight: 800; font-size: 1.3em;
+  background: var(--accent); color: var(--accent-text); font-weight: 800; font-size: 1.3em;
   padding: 10px 16px; border-radius: 10px; margin-bottom: 12px; text-align: center;
 }
 .paused {
@@ -94,7 +99,7 @@ table { border-collapse: collapse; width: 100%; }
 
 /* ---------- Wallet ---------- */
 button {
-  background: var(--accent); color: #000; border: 0; border-radius: 6px;
+  background: var(--accent); color: var(--accent-text); border: 0; border-radius: 6px;
   padding: 7px 14px; font-weight: 700; font-size: 0.95em; cursor: pointer;
 }
 button:hover { filter: brightness(1.1); }

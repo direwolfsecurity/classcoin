@@ -24,6 +24,7 @@ from fastapi.templating import Jinja2Templates
 
 import explorer
 import tx as txmod
+import skin as skinmod
 from node import CLOSE_EVENT, Node, SubmitError
 
 HERE = Path(__file__).resolve().parent
@@ -101,6 +102,7 @@ def page(request: Request, name: str, context: dict[str, Any], status: int = 200
     """Render one HTML template."""
     node = node_of(request)
     context["coin_name"] = node.coin_name
+    context["skin"] = node.skin
     context["chain_id"] = node.chain.chain_id
     return templates.TemplateResponse(request, name, context, status_code=status)
 
@@ -289,6 +291,17 @@ async def api_dashboard(request: Request) -> Response:
     return JSONResponse(node_of(request).dashboard())
 
 
+@router.get("/skin.css")
+async def skin_css(request: Request) -> Response:
+    """The skin's colors. Loaded after style.css, so these win."""
+    return Response(skinmod.skin_css(node_of(request).skin), media_type="text/css")
+
+
+@router.get("/api/skin")
+async def api_skin(request: Request) -> Response:
+    return JSONResponse(node_of(request).skin.words())
+
+
 @router.get("/api/info")
 async def api_info(request: Request) -> Response:
     """What a wallet needs before it signs: chain id, min fee, limits."""
@@ -296,6 +309,9 @@ async def api_info(request: Request) -> Response:
     min_fee = node.chain.params.get("min_fee")
     return JSONResponse({
         "coin_name": node.coin_name,
+        "resource": node.skin.resource,
+        "symbol": node.skin.symbol,
+        "unit": node.skin.unit,
         "chain_id": node.chain.chain_id,
         "height": node.chain.height,
         "min_fee": min_fee,

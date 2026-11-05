@@ -4,7 +4,7 @@
 <h1>Address{% if a.label %}: {{ a.label }}{% endif %}</h1>
 <table class="facts">
   <tr><th>Address</th><td class="mono">{{ a.address }}</td></tr>
-  <tr><th>Balance</th><td class="big">{{ a.balance_coins }} coins</td></tr>
+  <tr><th>Balance</th><td class="big">{{ a.balance_coins }} {{ skin.unit }}</td></tr>
   <tr><th>Next nonce</th><td>{{ a.nonce }}{% if a.pending_nonce != a.nonce %} ({{ a.pending_nonce }} counting the mempool){% endif %}</td></tr>
 </table>
 <h2>History{% if a.truncated %} (newest {{ a.txs | length }}){% endif %}</h2>

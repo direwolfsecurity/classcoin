@@ -202,6 +202,9 @@ def add_routes(app: FastAPI) -> None:
         stats = explorer.chain_stats(node.chain)
         return reply(request, {
             "coin_name": node.coin_name,
+            "resource": node.skin.resource,   # what this chain counts (Water, Corn...)
+            "symbol": node.skin.symbol,       # ticker for exchanges, like H2O
+            "unit": node.skin.unit,           # like "gallons"
             "height": stats["height"],
             "tip_hash": stats["tip_hash"],
             "difficulty": stats["difficulty"],

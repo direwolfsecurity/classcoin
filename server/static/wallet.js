@@ -3,6 +3,9 @@
 // we sign here, and send the server only the SIGNED transaction.
 "use strict";
 
+// Words from the skin (Electricity, Water, Corn...), set on <body data-...>.
+const SKIN = document.body.dataset;
+
 const STORAGE_KEY = "classcoin.wallet.v1";
 let info = null;     // /api/info: chain id, min fee, limits
 let wallet = null;   // { key, pubkey, address }
@@ -107,7 +110,7 @@ async function openWallet(seed, lastChainId) {
 
 async function refresh() {
   const account = await getJson("/api/address/" + wallet.address);
-  $("w-balance").textContent = ClassCoin.formatCoins(BigInt(account.balance)) + " coins";
+  $("w-balance").textContent = ClassCoin.formatCoins(BigInt(account.balance)) + " " + SKIN.unit;
   const waiting = account.pending_nonce - account.nonce;
   $("w-pending").textContent = waiting === 0 ? "nothing" : waiting + " tx(s) in the mempool";
   drawHistory(account.txs.slice(-20).reverse());
@@ -166,7 +169,7 @@ function review() {
     $("s-result").textContent = "Problem: " + err.message;
     return;
   }
-  $("s-summary").textContent = "Send " + ClassCoin.formatCoins(pending.amount) + " coins to " +
+  $("s-summary").textContent = "Send " + ClassCoin.formatCoins(pending.amount) + " " + SKIN.unit + " to " +
     pending.to + " with fee " + ClassCoin.formatCoins(pending.fee) + "? This cannot be undone.";
   show("s-confirm", true);
 }
@@ -207,12 +210,12 @@ async function signMessage() {
 }
 
 function showKey() {
-  if (!confirm("Anyone who sees your private key can take ALL your coins. Show it?")) return;
+  if (!confirm("Anyone who sees your private key can take ALL your " + SKIN.unit + ". Show it?")) return;
   $("b-key").textContent = readSaved().seed;
 }
 
 function forget() {
-  if (!confirm("Forget this wallet? Without a backup of the key, the coins are gone forever.")) return;
+  if (!confirm("Forget this wallet? Without a backup of the key, the " + SKIN.unit + " are gone forever.")) return;
   if (!confirm("Really? Did you back up your private key?")) return;
   forgetSaved();
   location.reload();

@@ -1,0 +1,21 @@
+# The original look. Copy this file to make a new skin.
+# A skin changes WORDS and COLORS only, never the protocol.
+[skin]
+id = "classcoin"
+resource = "ClassCoin"
+symbol = "CC"
+unit = "coins"
+produce = "mine"
+producing = "mining"
+rig = "rig"
+rigs = "rigs"
+flag = "flag"
+flags = "flags"
+collector = "collector"
+vault = "vault"
+emblem = "CC"
+tagline = "Classroom blockchain"
+accent = "#f5b301"
+accent_text = "#000000"
+panel = "#1a2129"
+background = "#0f1419"

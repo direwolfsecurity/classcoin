@@ -304,13 +304,13 @@ def _parse_coins(text: str) -> int:
     return int(whole) * COIN + int(part.ljust(8, "0") or "0")
 
 
-def show_value(name: str, value: Any) -> str:
-    """A value the way people read it: coins as coins, lists with commas."""
+def show_value(name: str, value: Any, unit: str = "coins") -> str:
+    """A value the way people read it: amounts in the skin's unit, lists with commas."""
     kind = PARAMS[name].kind
     if kind == COINS:
-        return _format_coins(value) + " coins"
+        return _format_coins(value) + " " + unit
     if kind == COINS_LIST:
-        return ", ".join(_format_coins(item) for item in value) + " coins"
+        return ", ".join(_format_coins(item) for item in value) + " " + unit
     if kind == INT_LIST:
         return ", ".join(str(item) for item in value)
     if kind == BOOL:

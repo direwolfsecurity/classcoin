@@ -10,10 +10,10 @@
   <tr><th>Status</th><td>{{ t.status }}{% if t.status == "confirmed" %}, {{ t.confirmations }} confirmations{% endif %}</td></tr>
   {% if t.height is not none %}<tr><th>Block</th><td><a href="/block/{{ t.block_hash }}">{{ t.height }}</a></td></tr>{% endif %}
   <tr><th>Time</th><td>{{ t.timestamp | when }}</td></tr>
-  <tr><th>From</th><td class="mono">{% if t.from %}<a href="/address/{{ t.from }}">{{ t.from }}</a> {{ t.from_label }}{% else %}new coins (coinbase){% endif %}</td></tr>
-  <tr><th>To</th><td class="mono">{% if t.to %}<a href="/address/{{ t.to }}">{{ t.to }}</a> {{ t.to_label }}{% else %}nobody{% if t.type == "burn" %} (coins destroyed){% endif %}{% endif %}</td></tr>
-  <tr><th>Amount</th><td>{{ t.amount_coins }} coins</td></tr>
-  <tr><th>Fee</th><td>{{ t.fee_coins }} coins</td></tr>
+  <tr><th>From</th><td class="mono">{% if t.from %}<a href="/address/{{ t.from }}">{{ t.from }}</a> {{ t.from_label }}{% else %}new {{ skin.unit }} (coinbase){% endif %}</td></tr>
+  <tr><th>To</th><td class="mono">{% if t.to %}<a href="/address/{{ t.to }}">{{ t.to }}</a> {{ t.to_label }}{% else %}nobody{% if t.type == "burn" %} ({{ skin.unit }} destroyed){% endif %}{% endif %}</td></tr>
+  <tr><th>Amount</th><td>{{ t.amount_coins }} {{ skin.unit }}</td></tr>
+  <tr><th>Fee</th><td>{{ t.fee_coins }} {{ skin.unit }}</td></tr>
   <tr><th>Nonce</th><td>{{ t.nonce }}</td></tr>
   <tr><th>Memo</th><td class="memo">{{ t.memo }}</td></tr>
   <tr><th>Public key</th><td class="mono wrap">{{ t.from_pubkey or "-" }}</td></tr>

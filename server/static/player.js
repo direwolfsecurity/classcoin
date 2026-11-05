@@ -2,6 +2,9 @@
 // Collect and Link use the wallet saved on THIS browser (wallet page, HTTPS).
 "use strict";
 
+// Words from the skin (Electricity, Water, Corn...), set on <body data-...>.
+const SKIN = document.body.dataset;
+
 const box = document.getElementById("private");
 const ALIAS = box.dataset.alias;
 const HEADERS = { "Content-Type": "application/json", "X-ClassCoin-Player": "1" };
@@ -29,9 +32,9 @@ async function browserWallet() {
 
 function draw() {
   $("token").textContent = me.flag_token;
-  $("collector").textContent = me.collector_coins + " coins (holds up to " + me.collector_cap_coins + ")";
-  $("balance").textContent = me.balance_coins + " coins";
-  $("vault").textContent = me.vault_capacity_coins + " coins";
+  $("collector").textContent = me.collector_coins + " " + SKIN.unit + " (holds up to " + me.collector_cap_coins + ")";
+  $("balance").textContent = me.balance_coins + " " + SKIN.unit;
+  $("vault").textContent = me.vault_capacity_coins + " " + SKIN.unit;
   $("address").textContent = me.address || "not linked yet";
 }
 
@@ -56,7 +59,7 @@ async function collect() {
     const signature = await ClassCoin.signGameRequest(wallet, request, me.chain_id);
     const result = await call("POST", "/api/game/collect",
       { request: request, pubkey: wallet.pubkey, signature: signature });
-    $("collect-msg").textContent = "Collected " + result.amount_coins + " coins! (arrives with the next block)";
+    $("collect-msg").textContent = "Collected " + result.amount_coins + " " + SKIN.unit + "! (arrives with the next block)";
     me = await call("GET", "/api/me");
     draw();
   } catch (err) {

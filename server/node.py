@@ -20,6 +20,7 @@ from chain import Block, Chain
 from db import Database
 from explorer import ChainIndex
 from mempool import Mempool, MempoolError
+from skin import Skin
 from tx import TxError
 
 log = logging.getLogger("node")
@@ -72,10 +73,12 @@ class LiveFeed:
 class Node:
     """The chain, the database, the mempool, the index and the live feed."""
 
-    def __init__(self, the_chain: Chain, database: Database, coin_name: str = "ClassCoin") -> None:
+    def __init__(self, the_chain: Chain, database: Database, coin_name: str = "ClassCoin",
+                 skin: Skin | None = None) -> None:
         self.chain = the_chain
         self.db = database
-        self.coin_name = coin_name
+        self.skin = skin if skin is not None else Skin()
+        self.coin_name = coin_name if skin is None else skin.resource
         self.mempool = Mempool(the_chain)
         self.index = ChainIndex(the_chain)
         self.feed = LiveFeed()
@@ -163,7 +166,7 @@ class Node:
                 continue
             parts = []
             for name, value in changes.items():
-                parts.append(f"{name} = {params.show_value(name, value)}")
+                parts.append(f"{name} = {params.show_value(name, value, self.skin.unit)}")
             text = "RULE CHANGE: " + ", ".join(parts)
             log.info("%s (starts with the next block)", text)
             self.feed.publish("announce", {"text": text})
@@ -333,6 +336,7 @@ class Node:
         """Everything the projector page shows, in one call."""
         return {
             "coin_name": self.coin_name,
+            "skin": self.skin.words(),
             "stats": explorer.chain_stats(self.chain),
             "network_paused": self.pool is not None and self.pool.network_paused,
             "mempool_count": len(self.mempool),
@@ -351,7 +355,7 @@ class Node:
         for item in self.db.schedules(("active",)):
             parts = []
             for name, value in item["changes"].items():
-                parts.append(f"{name} = {params.show_value(name, value)}")
+                parts.append(f"{name} = {params.show_value(name, value, self.skin.unit)}")
             result.append({"note": item["note"] or "Scheduled change",
                            "changes": ", ".join(parts), "end_at": item["end_at"]})
         return result
@@ -360,9 +364,10 @@ class Node:
         """The last few param changes on the chain, newest first."""
         result = []
         for change in reversed(self.chain.params.history[-RECENT_CHANGES_SHOWN:]):
+            unit = self.skin.unit
             result.append({"height": change.height, "name": change.name,
-                           "old": params.show_value(change.name, change.old_value),
-                           "new": params.show_value(change.name, change.new_value)})
+                           "old": params.show_value(change.name, change.old_value, unit),
+                           "new": params.show_value(change.name, change.new_value, unit)})
         return result
 
 

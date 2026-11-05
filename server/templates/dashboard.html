@@ -3,7 +3,7 @@
 {% block body_class %}projector{% endblock %}
 {% block content %}
 <div id="banner" class="banner hidden"></div>
-<div id="paused" class="paused hidden">MINING IS PAUSED</div>
+<div id="paused" class="paused hidden">{{ skin.producing | upper }} IS PAUSED</div>
 
 <section class="stats">
   <div class="stat"><span class="label">Height</span><span class="value" id="s-height">-</span></div>
@@ -25,8 +25,8 @@
   </section>
 
   <section class="panel wide">
-    <h2>Rigs</h2>
-    <div id="rigs" class="rigs"><p class="muted">No rigs yet.</p></div>
+    <h2>{{ skin.rigs | capitalize }}</h2>
+    <div id="rigs" class="rigs"><p class="muted">No {{ skin.rigs }} yet.</p></div>
   </section>
 
   <section class="panel">
@@ -45,12 +45,12 @@
   <section class="panel">
     <h2>Richest</h2>
     <table class="list">
-      <thead><tr><th>Address</th><th>Coins</th></tr></thead>
+      <thead><tr><th>Address</th><th>{{ skin.unit | capitalize }}</th></tr></thead>
       <tbody id="leaders"></tbody>
     </table>
     <h2>Server accounts</h2>
     <table class="list">
-      <thead><tr><th>Name</th><th>Coins</th></tr></thead>
+      <thead><tr><th>Name</th><th>{{ skin.unit | capitalize }}</th></tr></thead>
       <tbody id="system"></tbody>
     </table>
   </section>

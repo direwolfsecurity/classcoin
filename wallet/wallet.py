@@ -305,6 +305,10 @@ class Server:
     def post(self, path: str, body: dict) -> dict:
         return self._request("POST", path, body)
 
+    def unit(self) -> str:
+        """What this server counts: "coins", "gallons", "kWh"... (from its skin)."""
+        return self._request("GET", "/api/info").get("unit", "coins")
+
 
 # ---------- Installing the library ----------
 
@@ -369,7 +373,7 @@ def cmd_balance(args: argparse.Namespace, server: Server, data: dict) -> None:
     address = args.address or my_address(data)
     info = server.get(f"/api/address/{address}")
     print(f"Address: {info['address']}")
-    print(f"Balance: {format_coins(info['balance'])} coins")
+    print(f"Balance: {format_coins(info['balance'])} {server.unit()}")
     if info["pending_nonce"] != info["nonce"]:
         print(f"Waiting in the mempool: {info['pending_nonce'] - info['nonce']} tx(s)")
 
@@ -400,7 +404,8 @@ def cmd_send(args: argparse.Namespace, server: Server, data: dict) -> None:
     account = server.get(f"/api/address/{sender}")
     if account["balance"] < amount + fee:
         raise WalletError(f"not enough coins: you have {format_coins(account['balance'])}")
-    print(f"Send {format_coins(amount)} coins to {to}")
+    unit = chain.get("unit", "coins")
+    print(f"Send {format_coins(amount)} {unit} to {to}")
     print(f"Fee {format_coins(fee)}, memo {args.memo!r}, nonce {account['pending_nonce']}")
     if not args.yes and input("Type yes to send: ").strip().lower() != "yes":
         print("Not sent.")
@@ -422,14 +427,16 @@ def cmd_collect(args: argparse.Namespace, server: Server, data: dict) -> None:
     reply = server.post("/api/game/collect", {"request": request, "pubkey": pubkey_hex(key),
                                               "signature": signature})
     result = reply["result"]
-    print(f"Collected {result['amount_coins']} coins for {result['alias']}.")
-    print("They arrive with the next block. Still in your collector: "
-          f"{format_coins(result['left'])} coins.")
+    unit = server.unit()
+    print(f"Collected {result['amount_coins']} {unit} for {result['alias']}.")
+    print("They arrive with the next block. Still waiting for you: "
+          f"{format_coins(result['left'])} {unit}.")
 
 
 def cmd_tx(args: argparse.Namespace, server: Server) -> None:
     info = server.get(f"/api/tx/{args.txid}")
-    print(f"{info['type']} {format_coins(info['amount'])} coins, fee {format_coins(info['fee'])}")
+    unit = server.unit()
+    print(f"{info['type']} {format_coins(info['amount'])} {unit}, fee {format_coins(info['fee'])}")
     print(f"From {info['from'] or 'new coins'} to {info['to'] or 'nobody'}")
     print(f"Status: {info['status']}, {info['confirmations']} confirmation(s)")
 

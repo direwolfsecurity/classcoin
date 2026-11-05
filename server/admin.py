@@ -132,8 +132,8 @@ class Admin:
                 "group": param.group,
                 "kind": param.kind,
                 "description": param.description,
-                "value": params.show_value(name, value),
-                "default": params.show_value(name, param.default),
+                "value": params.show_value(name, value, self.node.skin.unit),
+                "default": params.show_value(name, param.default, self.node.skin.unit),
                 "choices": list(param.choices),
                 "history": history.get(name, []),
             })
@@ -255,8 +255,9 @@ class Admin:
     def set_paused(self, paused: bool, who: Who) -> None:
         self.node.pool.set_network_paused(paused)
         self.db.set_meta("network_paused", "1" if paused else "0")
-        self.node.feed.publish("announce", {"text": "MINING PAUSED" if paused
-                                            else "MINING RESUMED"})
+        word = self.node.skin.producing.upper()
+        self.node.feed.publish("announce", {"text": f"{word} PAUSED" if paused
+                                            else f"{word} RESUMED"})
         self.node.publish_dashboard()
         self._log(who, "pause" if paused else "resume")
 
