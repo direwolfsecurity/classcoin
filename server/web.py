@@ -312,6 +312,7 @@ async def api_info(request: Request) -> Response:
         "resource": node.skin.resource,
         "symbol": node.skin.symbol,
         "unit": node.skin.unit,
+        "rb_reference_cents": node.skin.rb_reference_cents,
         "chain_id": node.chain.chain_id,
         "height": node.chain.height,
         "min_fee": min_fee,

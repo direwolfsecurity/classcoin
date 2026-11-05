@@ -48,6 +48,8 @@ class World:
         self.game = Game(self.node, self.keys)
         self.node.game = self.game
         self.wallets: dict[str, Player] = {}
+        # Most tests want plain King of the Hill. The 6c tests turn protection back on.
+        self.c.params.values["new_player_shield_days"] = 0
 
     @property
     def c(self):
@@ -138,7 +140,7 @@ def test_takeover_is_logged_and_announced(w: World) -> None:
     assert feed[0]["other"] == "jsmith"
     texts = [data["text"] for name, data in
              [queue.get_nowait() for _ in range(queue.qsize())] if name == "announce"]
-    assert "AKOVAL KNOCKED JSMITH OFF PI01" in texts
+    assert any(text.startswith("AKOVAL KNOCKED JSMITH OFF PI01") for text in texts)
 
 
 def test_hold_time_is_server_side(w: World) -> None:

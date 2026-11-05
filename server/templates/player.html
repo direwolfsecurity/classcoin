@@ -11,6 +11,7 @@
     <li class="muted">No {{ skin.flags }} right now.</li>
   {% endfor %}
   </ul>
+  {% if p.shield_until > now %}<p class="warn">Shielded until {{ p.shield_until | when }}: nobody can knock off this player's {{ skin.flags }}.</p>{% endif %}
   <p>{{ skin.vault | capitalize }} level {{ p.vault_level }}{% if p.address %} &middot; wallet <a class="mono" href="/address/{{ p.address }}">{{ p.address[:14] }}...</a>{% endif %}</p>
 </section>
 

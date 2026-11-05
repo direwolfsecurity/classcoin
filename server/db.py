@@ -133,6 +133,8 @@ RESET_META = ("chain_id", "game_owed_to_bank", "game_last_height")
 ADDED_COLUMNS = (
     ("players", "password_hash", "TEXT NOT NULL DEFAULT ''"),
     ("players", "crew_tag", "TEXT NOT NULL DEFAULT ''"),
+    # Raid cap: a lost flag that still earns until this time (0 = a normal flag).
+    ("rig_flags", "drop_after", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

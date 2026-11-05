@@ -106,28 +106,97 @@ class Game:
         """A rig sent rig.flags. Update who holds it and announce takeovers."""
         now = int(time.time())
         valid = self.judge_flags(reported)
-        current = self.store.flags(rig_id)
+        rows = self.store.flag_rows(rig_id)
+        current = {alias: row["since"] for alias, row in rows.items()}
         gained, lost = rigmod.changes(current, valid)
+        for alias in valid:
+            if alias in rows and rows[alias]["drop_after"] > 0:
+                self.store.set_drop_after(rig_id, alias, 0)   # put back in time: theirs again
         for alias in gained:
             self.store.add_flag(rig_id, alias, now)
             self.store.state(alias)
             self.store.add_event("flag_new", rig_id, alias)
+        changed = bool(gained)
         for alias in lost:
-            self.store.remove_flag(rig_id, alias)
-            self._flag_lost(rig_id, alias, gained)
-        if gained or lost:
+            if self._handle_lost(rig_id, alias, gained, rows[alias], now):
+                changed = True
+        if changed:
             self.node.publish_dashboard()
 
-    def _flag_lost(self, rig_id: str, defender: str, gained: list[str]) -> None:
-        if gained:
-            attacker = gained[0]
-            self.store.add_event("takeover", rig_id, attacker, defender)
-            text = f"{attacker} knocked {defender} off {rig_id}"
+    # ---------- Shields and the raid cap ----------
+
+    def shield_until(self, alias: str) -> int:
+        """When this player's protection ends: a takeover shield, or new-player days."""
+        player = self.roster().get(alias)
+        joined = player["created_at"] if player else 0
+        new_player_until = joined + self.param("new_player_shield_days") * 86400
+        return max(self.store.state(alias)["shield_until"], new_player_until)
+
+    def is_shielded(self, alias: str, now: int) -> bool:
+        return self.shield_until(alias) > now
+
+    def income_share(self, alias: str, rig_id: str, now: int) -> int:
+        """Percent of this player's rig income (last 24 h) that came from this rig."""
+        income = self.store.recent_income(alias, now - 86400)
+        total = sum(income.values())
+        if total <= 0:
+            return 0
+        return income.get(rig_id, 0) * 100 // total
+
+    def _handle_lost(self, rig_id: str, defender: str, gained: list[str], row: dict,
+                     now: int) -> bool:
+        """A report came in WITHOUT this player's flag. Returns True if anything changed.
+
+        1. A raid-capped flag keeps earning until its time is up, then drops quietly.
+        2. A shielded player keeps the flag (shields stop takeovers).
+        3. Otherwise it is a real loss: the player gets a shield for their
+           OTHER flags. If this flag was a big part of their income (over the
+           raid cap), it keeps earning until that shield ends.
+        """
+        if row["drop_after"] > 0:
+            if now < row["drop_after"]:
+                return False
+            self.store.remove_flag(rig_id, defender)
+            self.store.add_event("flag_lost", rig_id, "", defender, detail="raid cap time is over")
+            return True
+        if self.is_shielded(defender, now):
+            return False
+        attacker = gained[0] if gained else ""
+        shield_seconds = self.param("shield_minutes") * 60
+        until = now + shield_seconds
+        if shield_seconds > 0:
+            self.store.set_shield(defender, max(until, self.store.state(defender)["shield_until"]))
+        share = self.income_share(defender, rig_id, now)
+        capped = shield_seconds > 0 and share > self.param("raid_cap_percent")
+        if capped:
+            self.store.set_drop_after(rig_id, defender, until)
         else:
-            self.store.add_event("flag_lost", rig_id, "", defender)
+            self.store.remove_flag(rig_id, defender)
+        self._announce_loss(rig_id, defender, attacker, capped, until)
+        return True
+
+    def _announce_loss(self, rig_id: str, defender: str, attacker: str, capped: bool,
+                       until: int) -> None:
+        clock = time.strftime("%H:%M", time.localtime(until))
+        detail = f"raid cap: still earns until {clock}" if capped else ""
+        if attacker:
+            self.store.add_event("takeover", rig_id, attacker, defender, detail=detail)
+            text = f"{attacker} knocked {defender} off {rig_id}".upper()
+        else:
+            self.store.add_event("flag_lost", rig_id, "", defender, detail=detail)
             text = f"{defender} lost their {self.node.skin.flag} on {rig_id}"
+        if capped:
+            text += f" (raid cap: {defender} keeps earning until {clock})"
+        elif self.param("shield_minutes") > 0:
+            text += f" ({defender} is shielded until {clock})"
         log.info("TAKEOVER: %s", text)
-        self.announce(text.upper() if gained else text)
+        self.announce(text)
+
+    def grant_shield(self, alias: str, minutes: int) -> int:
+        """Admin: shield a player for some minutes (0 = take the shield away). Returns the end."""
+        until = int(time.time()) + minutes * 60 if minutes > 0 else 0
+        self.store.set_shield(alias, until)
+        return until
 
     def holders_view(self) -> dict[str, list[dict]]:
         """For the rig map: who holds each rig, oldest first, and for how long."""
@@ -136,10 +205,13 @@ class Game:
         for rig_id, flags in self.store.all_flags().items():
             limit = self._max_flags(rig_id)
             holders = rigmod.counted_holders(flags, len(flags))
+            details = self.store.flag_rows(rig_id)
             rows = []
             for place, holder in enumerate(holders):
                 rows.append({"alias": holder.alias, "minutes": rigmod.minutes_held(holder, now),
-                             "counted": place < limit})
+                             "counted": place < limit,
+                             "shielded": self.is_shielded(holder.alias, now),
+                             "raided_until": details[holder.alias]["drop_after"]})
             result[rig_id] = rows
         return result
 
@@ -292,6 +364,7 @@ class Game:
                     flags.append({"rig_id": rig_id, "minutes": row["minutes"],
                                   "counted": row["counted"]})
         return {"alias": alias, "crew_tag": player["crew_tag"], "vault_level": state["vault_level"],
+                "shield_until": self.shield_until(alias),
                 "flags": flags, "address": player["address"],
                 "feed": self.store.events(FEED_KINDS + ("collect",), 10, alias=alias)}
 

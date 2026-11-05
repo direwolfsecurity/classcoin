@@ -253,7 +253,14 @@ function drawPlayers(list) {
     td.appendChild(addressBox);
     tr.appendChild(td);
     cell(tr, p.balance_coins);
+    cell(tr, p.shield_until > Date.now() / 1000 ? "until " + when(p.shield_until) : "");
     const actions = document.createElement("td");
+    actions.appendChild(button("Shield", function () {
+      const minutes = prompt("Shield " + p.alias + " for how many minutes? (0 = remove)", "120");
+      if (minutes === null) return;
+      act(function () { return api("POST", "players/" + p.alias + "/shield", { minutes: parseInt(minutes, 10) || 0 }); },
+          "Shield updated.");
+    }));
     actions.appendChild(button("Save address", function () {
       act(function () { return api("POST", "players/" + p.alias + "/address", { address: addressBox.value }); },
           "Address saved.");

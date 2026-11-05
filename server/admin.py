@@ -420,8 +420,16 @@ class Admin:
                     self.chain.ledger.balance(player["address"]))
             else:
                 player["balance_coins"] = ""
+            game = self.node.game
+            player["shield_until"] = game.shield_until(player["alias"]) if game else 0
+            del player["password_hash"]                # never send hashes, not even to admin
+            player["has_password"] = self._has_password(player["alias"])
             result.append(player)
         return result
+
+    def _has_password(self, alias: str) -> bool:
+        found = self._find_player(alias)
+        return found is not None and found["password_hash"] != ""
 
     def _check_alias(self, alias: str) -> str:
         alias = alias.strip().lower()
@@ -539,6 +547,18 @@ class Admin:
             if player["password_hash"] == "":
                 result[player["alias"]] = self.set_password(player["alias"], who)
         return result
+
+    def set_shield(self, alias: str, minutes: int, who: Who) -> int:
+        """Shield a player for some minutes (0 = remove their shield). Returns the end time."""
+        if self.node.game is None:
+            raise AdminError("the game is not running")
+        if self._find_player(alias.strip().lower()) is None:
+            raise AdminError(f"no player {alias}")
+        if minutes < 0 or minutes > 10_080:
+            raise AdminError("minutes must be 0 to 10080 (one week)")
+        until = self.node.game.grant_shield(alias.strip().lower(), minutes)
+        self._log(who, "shield", {"alias": alias, "minutes": minutes})
+        return until
 
     def rotate_flag_secret(self, who: Who) -> None:
         """Every flag file on every rig stops working. Players copy their new token."""

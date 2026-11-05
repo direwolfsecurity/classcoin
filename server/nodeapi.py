@@ -205,6 +205,8 @@ def add_routes(app: FastAPI) -> None:
             "resource": node.skin.resource,   # what this chain counts (Water, Corn...)
             "symbol": node.skin.symbol,       # ticker for exchanges, like H2O
             "unit": node.skin.unit,           # like "gallons"
+            # Suggested starting price at the bank: RB cents per 1 unit. A hint only.
+            "rb_reference_cents": node.skin.rb_reference_cents,
             "height": stats["height"],
             "tip_hash": stats["tip_hash"],
             "difficulty": stats["difficulty"],

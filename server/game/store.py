@@ -43,6 +43,19 @@ class GameStore:
                              (amount, alias))
         self.db.conn.commit()
 
+    def set_shield(self, alias: str, until: int) -> None:
+        self.state(alias)
+        self.db.conn.execute("UPDATE player_state SET shield_until = ? WHERE alias = ?",
+                             (until, alias))
+        self.db.conn.commit()
+
+    def recent_income(self, alias: str, since: int) -> dict[str, int]:
+        """rig_id -> coins this player earned there since a time (from payout events)."""
+        rows = self.db.conn.execute(
+            "SELECT rig_id, SUM(amount) FROM game_events WHERE kind = 'payout' AND alias = ? "
+            "AND at >= ? GROUP BY rig_id", (alias, since)).fetchall()
+        return {rig_id: int(total) for rig_id, total in rows}
+
     def mark_collected(self, alias: str, left: int, at: int) -> None:
         self.db.conn.execute("UPDATE player_state SET collector = ?, last_collect_at = ? "
                              "WHERE alias = ?", (left, at, alias))
@@ -67,6 +80,18 @@ class GameStore:
                 "SELECT rig_id, alias, since FROM rig_flags").fetchall():
             result.setdefault(rig_id, {})[alias] = since
         return result
+
+    def flag_rows(self, rig_id: str) -> dict[str, dict]:
+        """alias -> {since, drop_after}. drop_after > 0 = a raid-capped flag."""
+        rows = self.db.conn.execute(
+            "SELECT alias, since, drop_after FROM rig_flags WHERE rig_id = ?", (rig_id,)).fetchall()
+        return {alias: {"since": since, "drop_after": drop_after}
+                for alias, since, drop_after in rows}
+
+    def set_drop_after(self, rig_id: str, alias: str, when: int) -> None:
+        self.db.conn.execute("UPDATE rig_flags SET drop_after = ? WHERE rig_id = ? AND alias = ?",
+                             (when, rig_id, alias))
+        self.db.conn.commit()
 
     def add_flag(self, rig_id: str, alias: str, since: int) -> None:
         self.db.conn.execute("INSERT OR IGNORE INTO rig_flags (rig_id, alias, since) "

@@ -129,7 +129,8 @@ async def player_page(request: Request, alias: str) -> Response:
     public = game_of(request).player_public(alias.strip().lower())
     if public is None:
         return page(request, "not_found.html", {"what": f"a player called {alias}"}, status=404)
-    return page(request, "player.html", {"p": public, "me": logged_in(request) == public["alias"]})
+    return page(request, "player.html", {"p": public, "me": logged_in(request) == public["alias"],
+                                         "now": int(time.time())})
 
 
 # ---------- Login ----------

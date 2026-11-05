@@ -468,6 +468,21 @@ design for that service. Do not build it inside classcoind.
   flags beyond the cap stay counted for the defender until the shield
   window ends. (Keeps one bad afternoon from ending someone's game.)
 
+**How 6c is built** (one report = one rig; a "loss" = a report without
+the player's flag):
+- New-player protection counts from the ROSTER entry (`players.created_at`),
+  not the season, so a reset does not shield the whole class.
+- A shielded player's missing flags are simply kept (shields stop takeovers).
+- A real loss gives the defender a shield of `shield_minutes`. "Recent
+  income" = payout events from the last 24 h. If the lost rig's share is
+  OVER `raid_cap_percent`, the flag stays (and keeps earning, keeps its
+  place in line) with `rig_flags.drop_after` = shield end; it then drops
+  quietly ("raid cap time is over") without a new shield. Putting the
+  file back before then clears `drop_after`.
+- `shield_minutes = 0` turns off shields AND the raid cap.
+- Admin/coinctl can grant or remove shields (`coinctl player shield A M`).
+  Buying shields belongs to the separate shop service.
+
 ### Bounties
 - Instructor bounties: posted from the admin site, paid manually on approval.
 - Player bounties: player sends coin to `BOUNTY_ESCROW` with a target

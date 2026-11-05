@@ -45,6 +45,10 @@ function ago(seconds) {
   return Math.floor(s / 3600) + "h ago";
 }
 
+function clock(unix) {
+  return new Date(unix * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function shortAddress(address) {
   return address.slice(0, 12) + "...";
 }
@@ -107,7 +111,10 @@ function drawRig(r) {
   for (const h of r.holders) {
     const line = el("div", h.counted ? "holder" : "holder muted");
     line.appendChild(link("/player/" + encodeURIComponent(h.alias), h.alias));
-    line.appendChild(document.createTextNode(" " + h.minutes + " min" + (h.counted ? "" : " (waiting)")));
+    let note = h.counted ? "" : " (waiting)";
+    if (h.raided_until > 0) note += " (raid cap, until " + clock(h.raided_until) + ")";
+    else if (h.shielded) note += " (shield)";
+    line.appendChild(document.createTextNode(" " + h.minutes + " min" + note));
     flags.appendChild(line);
   }
   box.appendChild(flags);

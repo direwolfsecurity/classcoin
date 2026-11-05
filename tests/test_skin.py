@@ -38,6 +38,8 @@ def test_all_built_in_skins_load() -> None:
     ('unit = "<b>"', "unit"),
     ('nope = "x"', "unknown"),
     ('unit = ""', "unit"),
+    ('rb_reference_cents = "10"', "whole number"),
+    ('rb_reference_cents = 0', "rb_reference_cents"),
 ])
 def test_bad_skins(tmp_path: Path, line: str, problem: str) -> None:
     path = tmp_path / "bad.toml"
@@ -114,6 +116,7 @@ def test_apis_tell_what_the_resource_is(water) -> None:
     node, admin, client = water
     info = client.get("/api/info").json()
     assert (info["resource"], info["symbol"], info["unit"]) == ("Water", "H2O", "gallons")
+    assert info["rb_reference_cents"] == 20
     assert client.get("/api/skin").json()["vault"] == "reservoir"
 
 

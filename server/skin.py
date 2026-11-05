@@ -25,6 +25,8 @@ DEFAULT_SKIN = SKINS_DIR / "classcoin.toml"
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 SYMBOL = re.compile(r"^[A-Z0-9]{2,6}$")
 TEXT_MAX = 40
+RATE_MAX = 100_000_000      # RB cents per unit: at most RB$1,000,000 for one unit
+INT_FIELDS = ("rb_reference_cents",)
 
 
 class SkinError(ValueError):
@@ -53,10 +55,22 @@ class Skin:
     accent_text: str = "#000000"       # text color ON the accent color
     panel: str = "#1a2129"             # panel background (dark theme)
     background: str = "#0f1419"        # page background
+    # A SUGGESTED starting price at Rosenbank: RB cents for 1 unit (1000 = RB$10.00).
+    # Only a hint. The bank reads it from /v1/info the first time it sees this
+    # chain; after that the central bank (the instructor) sets the real rate.
+    rb_reference_cents: int = 1000
 
     def words(self) -> dict[str, str]:
         """All fields, for templates and for the page's data- attributes."""
         return asdict(self)
+
+    def text_words(self) -> dict[str, str]:
+        """Only the text fields (no numbers)."""
+        result = {}
+        for name, value in asdict(self).items():
+            if name not in INT_FIELDS:
+                result[name] = value
+        return result
 
 
 def load_skin(path: Path) -> Skin:
@@ -74,6 +88,11 @@ def load_skin(path: Path) -> Skin:
     for name, value in section.items():
         if name not in known:
             raise SkinError(f"{path}: unknown skin setting {name!r}")
+        if name in INT_FIELDS:
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise SkinError(f"{path}: {name} must be a whole number")
+            values[name] = value
+            continue
         if not isinstance(value, str):
             raise SkinError(f"{path}: {name} must be text")
         values[name] = value.strip()
@@ -89,7 +108,9 @@ def check_skin(skin: Skin, path: Path) -> None:
             raise SkinError(f"{path}: {name} must look like #1a2b3c")
     if not SYMBOL.match(skin.symbol):
         raise SkinError(f"{path}: symbol must be 2-6 capital letters or digits, like ELEC")
-    for name, value in skin.words().items():
+    if not 1 <= skin.rb_reference_cents <= RATE_MAX:
+        raise SkinError(f"{path}: rb_reference_cents must be 1 to {RATE_MAX}")
+    for name, value in skin.text_words().items():
         if value == "" or len(value) > TEXT_MAX or not value.isprintable():
             raise SkinError(f"{path}: {name} must be 1-{TEXT_MAX} printable characters")
         if "<" in value or ">" in value or '"' in value:

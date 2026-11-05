@@ -450,6 +450,15 @@ async def player_password(request: Request, alias: str) -> Response:
     return ok({"password": admin_of(request).set_password(alias, who)})
 
 
+@router.post("/admin/api/players/{alias}/shield")
+async def player_shield(request: Request, alias: str) -> Response:
+    who = check_admin(request)
+    minutes = (await read_json(request)).get("minutes")
+    if not isinstance(minutes, int) or isinstance(minutes, bool):
+        raise AdminRefused(400, "send {\"minutes\": 120} (0 = remove the shield)")
+    return ok({"until": admin_of(request).set_shield(alias, minutes, who)})
+
+
 @router.post("/admin/api/passwords")
 async def passwords_for_new(request: Request) -> Response:
     who = check_admin(request)

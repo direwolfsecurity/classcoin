@@ -78,7 +78,7 @@ instructor reset the chain: forget all old balances, txs and nonces.
 
 | Request | Answer |
 |---|---|
-| `GET /v1/info` | `height, tip_hash, chain_id, difficulty, params_version, target_block_seconds, min_fee` |
+| `GET /v1/info` | `height, tip_hash, chain_id, difficulty, params_version, target_block_seconds, min_fee`, plus the skin: `resource` (like "Water"), `symbol` (like "H2O"), `unit` (like "gallons") and `rb_reference_cents` (a SUGGESTED starting bank price, RB cents per 1 unit) |
 | `GET /v1/block/{height_or_hash}` | header, txs, confirmations |
 | `GET /v1/tx/{txid}` | the tx, `status` (`pending` or `confirmed`), `height`, `confirmations` |
 | `GET /v1/address/{addr}` | `balance`, `nonce` (next nonce on chain), `pending_nonce` (next nonce counting the mempool) |
@@ -128,3 +128,12 @@ a wallet to a bank account):
 
 Always put something one-time in the message (your account id plus a random
 nonce), or an old signature could be shown to you again.
+
+## One server per resource
+
+Each resource (Electricity, Water, Corn, Crude Oil, Research Credits,
+ClassCoin) is its own ClassCoin server with its own chain and chain_id,
+and the same Node API. A client like Rosenbank keeps one connection per
+server and tells them apart by `symbol`. One student key has the same
+address on every server, with a separate balance on each. A signature
+made for one chain never works on another (the chain_id is signed).

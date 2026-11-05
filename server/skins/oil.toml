@@ -18,3 +18,6 @@ accent = "#e07a2e"
 accent_text = "#140800"
 panel = "#221a14"
 background = "#120d09"
+# Suggested STARTING price at Rosenbank, in RB cents for 1 unit (RB$75.00).
+# A hint only: the central bank (instructor) sets the real rate at the bank.
+rb_reference_cents = 7500

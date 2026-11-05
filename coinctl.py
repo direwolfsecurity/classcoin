@@ -17,6 +17,7 @@ in the classcoin group to read the admin token.
   coinctl player list | add ALIAS FIRST LAST [--address A] | import roster.csv
   coinctl player remove ALIAS | alias OLD NEW | address ALIAS ADDRESS
   coinctl player password ALIAS | passwords     (passwords = everyone without one)
+  coinctl player shield ALIAS MINUTES           (0 = remove the shield)
   coinctl flags rotate                          (every flag file stops working)
   coinctl airdrop TO AMOUNT [--memo TEXT]      (from CENTRAL_BANK, TO = address or alias)
   coinctl snapshot [NAME] | snapshots | restore NAME
@@ -254,9 +255,10 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
     if action == "list":
         rows = []
         for p in api.get("players"):
+            shield = when(p["shield_until"]) if p["shield_until"] > time.time() else ""
             rows.append([p["alias"], p["first_name"], p["last_name"], p["address"] or "-",
-                         p["balance_coins"]])
-        table(rows, ["alias", "first", "last", "address", "coins"])
+                         p["balance_coins"], shield])
+        table(rows, ["alias", "first", "last", "address", "coins", "shield until"])
     elif action == "add":
         api.post("players", {"alias": items[0], "first": items[1], "last": items[2],
                              "address": args.address})
@@ -277,6 +279,11 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
     elif action == "password":
         result = api.post(f"players/{items[0]}/password")
         print(f"New password for {items[0]} (shown once): {result['password']}")
+    elif action == "shield":
+        minutes = int(items[1])
+        result = api.post(f"players/{items[0]}/shield", {"minutes": minutes})
+        print(f"{items[0]} is shielded until {when(result['until'])}." if minutes
+              else f"{items[0]}'s shield is off.")
     elif action == "passwords":
         result = api.post("passwords")
         if not result:
@@ -284,7 +291,8 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
         table([[alias, password] for alias, password in sorted(result.items())],
               ["alias", "starting password (shown once)"])
     else:
-        raise CtlError("player list | add | import | remove | alias | address | password | passwords")
+        raise CtlError("player list | add | import | remove | alias | address | password | "
+                       "passwords | shield")
 
 
 def cmd_flags(api: AdminApi, args: argparse.Namespace) -> None:
