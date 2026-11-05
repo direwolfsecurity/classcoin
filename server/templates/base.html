@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ coin_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="top">
+    <a class="brand" href="/">{{ coin_name }}</a>
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/blocks">Blocks</a>
+      <a href="/mempool">Mempool</a>
+    </nav>
+    <form class="search" action="/search" method="get">
+      <input name="q" placeholder="Block, tx or address" aria-label="Search" maxlength="100">
+    </form>
+  </header>
+  <main>
+{% block content %}{% endblock %}
+  </main>
+  <footer>Chain {{ chain_id }}</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

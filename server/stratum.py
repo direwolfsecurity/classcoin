@@ -219,6 +219,8 @@ class StratumServer:
         self.server: asyncio.AbstractServer | None = None
         # Whole-network pause. A server setting, never stored on-chain.
         self.network_paused = False
+        # Where block templates get their txs (the mempool). None = coinbase only.
+        self.tx_source: Callable[[], list[txmod.Transaction]] | None = None
 
     # ---------- Starting and stopping ----------
 
@@ -453,7 +455,10 @@ class StratumServer:
         if difficulty != session.sent_difficulty:
             session.sent_difficulty = difficulty
             self._notify(session, "mining.set_difficulty", [difficulty])
-        template = self.chain.make_template(session.payout_to, [], int(time.time()),
+        txs: list[txmod.Transaction] = []
+        if self.tx_source is not None:
+            txs = self.tx_source()
+        template = self.chain.make_template(session.payout_to, txs, int(time.time()),
                                             self._coinbase_memo(session))
         share_target = chain.MAX_TARGET // difficulty
         job = self._store_job(session, template, share_target, clean)

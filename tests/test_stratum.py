@@ -45,6 +45,13 @@ def error_code(reply: dict) -> int:
 def test_miner_py_mines_five_blocks_and_restart_replays(tmp_path: Path) -> None:
     d = Daemon(tmp_path)
     d.start()
+    try:
+        check_real_miner_and_restart(d, tmp_path)
+    finally:
+        d.stop()   # always, even if a check fails, so no daemon is left running
+
+
+def check_real_miner_and_restart(d: Daemon, tmp_path: Path) -> None:
     flags = tmp_path / "flags"
     flags.mkdir()
     (flags / "jsmith").write_text("token-for-jsmith\n")
@@ -74,7 +81,6 @@ def test_miner_py_mines_five_blocks_and_restart_replays(tmp_path: Path) -> None:
     ready = [line for line in d.log().splitlines() if "node ready" in line]
     assert len(ready) == 2
     assert f"height {height}," in ready[-1]
-    d.stop()
 
 
 # ---------- Logging in ----------

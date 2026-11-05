@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Block {{ b.height }} - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Block {{ b.height }}</h1>
+{% if not b.on_best_chain %}<p class="warn">This block is on a side branch. It is not part of the best chain.</p>{% endif %}
+<table class="facts">
+  <tr><th>Hash</th><td class="mono">{{ b.hash }}</td></tr>
+  <tr><th>Found by</th><td>{{ b.found_by }}</td></tr>
+  <tr><th>Time</th><td>{{ b.timestamp | when }}</td></tr>
+  <tr><th>Confirmations</th><td>{{ b.confirmations if b.on_best_chain else 0 }}</td></tr>
+  <tr><th>Reward paid</th><td>{{ b.reward_coins }} coins to <a class="mono" href="/address/{{ b.paid_to }}">{{ b.paid_to_label or b.paid_to }}</a></td></tr>
+  <tr><th>Difficulty</th><td>{{ b.difficulty | number }}</td></tr>
+  <tr><th>Previous block</th><td class="mono">{% if b.height > 0 %}<a href="/block/{{ b.header.prev_hash }}">{{ b.header.prev_hash }}</a>{% else %}none (this is genesis){% endif %}</td></tr>
+  <tr><th>Next block</th><td class="mono">{% if b.next_hash %}<a href="/block/{{ b.next_hash }}">{{ b.next_hash }}</a>{% else %}none yet{% endif %}</td></tr>
+</table>
+
+<h2>Header (80 bytes)</h2>
+<p class="muted">This is exactly what miners hash. Block hash = sha256(sha256(header)).</p>
+<table class="facts">
+  <tr><th>version</th><td class="mono">{{ b.header.version }}</td></tr>
+  <tr><th>prev_hash</th><td class="mono">{{ b.header.prev_hash }}</td></tr>
+  <tr><th>merkle_root</th><td class="mono">{{ b.header.merkle_root }}</td></tr>
+  <tr><th>timestamp</th><td class="mono">{{ b.header.timestamp }}</td></tr>
+  <tr><th>bits</th><td class="mono">{{ b.header.bits }}</td></tr>
+  <tr><th>nonce</th><td class="mono">{{ b.header.nonce }}</td></tr>
+  <tr><th>target</th><td class="mono">{{ b.target }}</td></tr>
+  <tr><th>raw header</th><td class="mono wrap">{{ b.header_hex }}</td></tr>
+</table>
+
+<h2>Transactions ({{ b.tx_count }})</h2>
+{% set txs = b.txs %}{% include "_tx_table.html" %}
+{% endblock %}

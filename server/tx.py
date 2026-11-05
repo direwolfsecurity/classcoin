@@ -202,15 +202,39 @@ def tx_from_dict(data: Any) -> Transaction:
     return Transaction(**data)
 
 
-# ---------- Signing ----------
+# ---------- Signing domains ----------
+# One key can sign many kinds of things: transactions, messages, and
+# later game requests. Each kind starts with its own fixed prefix
+# (a "domain"). The prefixes all start differently, so the bytes signed
+# for one kind can never be the same as the bytes signed for another.
+# That is why a signed message can never be used as a transaction.
+#
+# Rule: no prefix may be the start of another prefix. A test checks this.
+# Add new kinds of signatures HERE, with their own prefix.
+
+TX_DOMAIN = b"classcoin:"                        # + chain_id + ":" + tx JSON
+MESSAGE_DOMAIN = b"ClassCoin Signed Message\n"   # + chain_id + "\n" + message
+SIGN_DOMAINS = (TX_DOMAIN, MESSAGE_DOMAIN)
+
+MESSAGE_MAX = 1024   # longest message you may sign (characters)
+
+
+def _chain_id_bytes(chain_id: str) -> bytes:
+    """A chain id is always 16 hex characters. Anything else is a mistake."""
+    if not is_hex(chain_id, 16):
+        raise TxError("chain id must be 16 lowercase hex characters")
+    return chain_id.encode("ascii")
+
+
+# ---------- Signing transactions ----------
 
 def signing_message(tx: Transaction, chain_id: str) -> bytes:
-    """What actually gets signed: the chain id plus the canonical bytes.
+    """What actually gets signed: the tx domain, the chain id, the canonical bytes.
 
     Putting the chain id in means a signature from an old chain
     (before a reset) is useless on the new chain.
     """
-    return b"classcoin:" + chain_id.encode("ascii") + b":" + tx.canonical_bytes()
+    return TX_DOMAIN + _chain_id_bytes(chain_id) + b":" + tx.canonical_bytes()
 
 
 def sign_tx(tx: Transaction, key: Ed25519PrivateKey, chain_id: str) -> Transaction:
@@ -223,14 +247,58 @@ def sign_tx(tx: Transaction, key: Ed25519PrivateKey, chain_id: str) -> Transacti
 
 def signature_ok(tx: Transaction, chain_id: str) -> bool:
     """True if the signature was made by the from_pubkey key."""
-    if not is_hex(tx.signature, 128) or not is_hex(tx.from_pubkey, 64):
-        return False
-    public_key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(tx.from_pubkey))
     try:
-        public_key.verify(bytes.fromhex(tx.signature), signing_message(tx, chain_id))
-    except InvalidSignature:
+        signed_bytes = signing_message(tx, chain_id)
+    except TxError:
+        return False
+    return _ed25519_ok(tx.from_pubkey, signed_bytes, tx.signature)
+
+
+def _ed25519_ok(pubkey_hex_text: str, signed_bytes: bytes, signature_hex: str) -> bool:
+    """True if the signature over these exact bytes was made by this public key."""
+    if not is_hex(pubkey_hex_text, 64) or not is_hex(signature_hex, 128):
+        return False
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(pubkey_hex_text))
+        public_key.verify(bytes.fromhex(signature_hex), signed_bytes)
+    except (InvalidSignature, ValueError):
         return False
     return True
+
+
+# ---------- Signing messages (prove you own an address) ----------
+
+def message_signing_bytes(message: str, chain_id: str) -> bytes:
+    """What gets signed for a message.
+
+    "ClassCoin Signed Message\\n" + chain_id + "\\n" + message
+    The prefix is different from the transaction prefix, so these bytes
+    can never be a transaction. The chain id stops reuse after a reset.
+    """
+    if not isinstance(message, str):
+        raise TxError("message must be text")
+    if len(message) > MESSAGE_MAX:
+        raise TxError(f"message is longer than {MESSAGE_MAX} characters")
+    return MESSAGE_DOMAIN + _chain_id_bytes(chain_id) + b"\n" + message.encode("utf-8")
+
+
+def sign_message(key: Ed25519PrivateKey, message: str, chain_id: str) -> str:
+    """Sign a message with your key. Return the signature (128 hex chars)."""
+    signature = key.sign(message_signing_bytes(message, chain_id))
+    return signature.hex()
+
+
+def verify_message(pubkey: str, message: str, sig: str, chain_id: str) -> bool:
+    """True if `pubkey` signed `message` on this chain. Never raises.
+
+    Tip: to check that someone owns an ADDRESS, also check that
+    address_from_pubkey(pubkey) is that address.
+    """
+    try:
+        signed_bytes = message_signing_bytes(message, chain_id)
+    except TxError:
+        return False
+    return _ed25519_ok(pubkey, signed_bytes, sig)
 
 
 # ---------- Shape checks (no balances needed) ----------

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Address - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Address{% if a.label %}: {{ a.label }}{% endif %}</h1>
+<table class="facts">
+  <tr><th>Address</th><td class="mono">{{ a.address }}</td></tr>
+  <tr><th>Balance</th><td class="big">{{ a.balance_coins }} coins</td></tr>
+  <tr><th>Next nonce</th><td>{{ a.nonce }}{% if a.pending_nonce != a.nonce %} ({{ a.pending_nonce }} counting the mempool){% endif %}</td></tr>
+</table>
+<h2>History{% if a.truncated %} (newest {{ a.txs | length }}){% endif %}</h2>
+<table class="list">
+  <thead><tr><th>Block</th><th>Txid</th><th>Type</th><th>Change</th><th>Memo</th><th>Time</th></tr></thead>
+  <tbody>
+  {% for t in a.txs %}
+    <tr>
+      <td><a href="/block/{{ t.height }}">{{ t.height }}</a></td>
+      <td class="mono"><a href="/tx/{{ t.txid }}">{{ t.txid[:12] }}...</a></td>
+      <td>{{ t.type }}</td>
+      <td class="{{ 'plus' if t.change > 0 else ('minus' if t.change < 0 else '') }}">{{ t.change_coins }}</td>
+      <td class="memo">{{ t.memo }}</td>
+      <td>{{ t.timestamp | when }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">No transactions yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

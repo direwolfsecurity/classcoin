@@ -93,7 +93,10 @@ classcoin/
     chain.py           # Block, header, hashing, merkle, difficulty, validation
     tx.py              # transactions, signatures, addresses
     state.py           # balances + account nonces, rebuilt from blocks
+    mempool.py         # signed txs waiting for a block
     db.py              # SQLite schema + queries
+    node.py            # Node: ties chain, db, mempool, index, pool, live feed
+    explorer.py        # tx/address index (follows reorgs) + JSON views
     stratum.py         # stratum-lite server, jobs, shares, vardiff, rig.flags
     game/
       players.py       # accounts, aliases, flag tokens
@@ -104,7 +107,8 @@ classcoin/
       bounties.py      # instructor + player bounties
       achievements.py  # skill badges
       events.py        # scheduled events (gold rush, etc.)
-    web.py             # FastAPI routes
+    web.py             # FastAPI routes (port 8080)
+    nodeapi.py         # Node API (port 8332)
     admin.py           # admin actions
     mqtt.py            # optional event publisher
     templates/  static/
@@ -117,6 +121,7 @@ classcoin/
   systemd/             # classcoind.service, classcoin-miner.service
   docs/
     protocol.md        # stratum-lite vs real Stratum differences
+    node_api.md        # Node API + message signing, for other services
     rules_of_engagement.md
     labs/              # student lab handouts
   tests/
@@ -420,6 +425,11 @@ shops, scripts). ClassCoin must run normally when no client uses it.
 - The node NEVER holds a client's private keys. Clients sign their own txs.
 - Every response includes `chain_id`, so clients detect a reset.
 - Firewall: ufw allows 8332 only from the IPs listed for each client.
+- **Encryption** (server setting `[node_api] tls` in `config.toml`, changed
+  live with `systemctl reload classcoind`): `off` (plain HTTP, the DEFAULT
+  on purpose for the bank MITM lab), `tls`, or `mtls` (client cert too).
+  Certs come from `server/certs.py` (our own classroom CA, no internet).
+  A missing cert keeps the API OFF; it never silently downgrades to `off`.
 
 **Message signing** (used to prove you own an address, e.g. linking a
 wallet to a bank account): `wallet.py sign-message` and the browser wallet
@@ -469,12 +479,20 @@ Mark each one in the code with a `# LAB TOGGLE:` comment.
 
 Stratum is ALWAYS plaintext (sniffing / rogue pool / ARP-spoof labs).
 
+**Server-setting lab toggle (exception to "defaults secure"):** Node API
+encryption (`[node_api] tls`) starts `off` ON PURPOSE. Students attack the
+bank <-> node traffic (sniff the API key, MITM fake deposits); the class
+then turns on `tls`, then `mtls`. It is a server setting, not a chain
+param, because it protects a connection, not the chain rules.
+
 ## Rules of engagement (`docs/rules_of_engagement.md`)
 
 Write in short sentences for students. In scope: the rig Pis and anything
 on them, other players' keys if they leave them exposed, network traffic on
-the lab network. Out of scope: the ClassCoin server, the pool and the admin
-site; destroying SD cards or the OS (`rm -rf /`, `dd`, filling the disk);
+the lab network, **Rosenbank and the traffic between Rosenbank and the
+ClassCoin Node API** (bank MITM lab). Rosenbank runs on the air-gapped cyber
+range segment. Out of scope: the ClassCoin server itself, the pool and the
+admin site; destroying SD cards or the OS (`rm -rf /`, `dd`, filling the disk);
 physical access to rigs; school network and devices outside the lab. The
 instructor keeps a golden SD image and can reflash any rig.
 
@@ -488,7 +506,9 @@ is a separate, instructor-run lab, never part of the mining game.
 
 `rosenbank` (separate repo, separate VM, optional) is the fiat bank and
 coin exchange for Rosenbucks. It only talks to ClassCoin through the Node
-API. Nothing in this repo may depend on it.
+API. Nothing in this repo may depend on it. Rosenbucks buy classroom goods
+and cyber-range services at fixed prices (never grades, never random
+rewards). The bank is IN SCOPE for students (see Rules of engagement).
 
 ## MQTT (optional, Cyber City)
 

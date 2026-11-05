@@ -1,0 +1,19 @@
+# Node API clients (port 8332). Copy to api_clients.toml and change the keys.
+# api_clients.toml is gitignored: real keys must NEVER go in git.
+#
+# Make a good key:   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+# After editing, restart:   sudo systemctl restart classcoind
+#
+# scopes:  "read"   = look at blocks, txs, addresses, mempool
+#          "submit" = send fully signed transactions
+# ips:     where this client may connect from (also open these in ufw).
+#          Leave it out to allow any IP that ufw lets through.
+
+[clients.rosenbank]
+key = "FAKE-example-key-change-me-0000000000"
+scopes = ["read", "submit"]
+ips = ["10.20.1.50"]
+
+[clients.scoreboard-script]
+key = "FAKE-another-example-key-1111111111"
+scopes = ["read"]

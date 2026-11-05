@@ -1,37 +1,54 @@
 """classcoind: the ClassCoin server. One process, one event loop.
 
-Phase 2 runs the node (chain + database) and the stratum pool.
-The web site comes in Phase 3.
+It runs the node (chain + database + mempool), the stratum pool (3333),
+the web site (8080) and, if api_clients.toml exists, the Node API (8332).
+All of them share one asyncio event loop, so only one thing touches the
+chain at a time.
 
 Run it:
   /opt/classcoin/venv/bin/python /opt/classcoin/server/classcoind.py
-Reload rigs.toml without a restart:
+Re-read rigs.toml, the [node_api] part of config.toml and api_clients.toml,
+without a restart:
   sudo systemctl reload classcoind     (sends SIGHUP)
+Other config.toml settings (ports, data folder) need a restart.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import signal
+import socket
+import ssl
 import sys
 import time
 import tomllib
 from pathlib import Path
 
+import uvicorn
+
+import certs
 import chain
 import db as dbmod
+import nodeapi
 import stratum
 import tx as txmod
+import web
 from chain import Block, Chain
+from node import Node
 from stratum import Session, StratumServer
 
 log = logging.getLogger("classcoind")
 HERE = Path(__file__).resolve().parent
 KEYS_FILE = "server_keys.json"
 KEY_NAMES = ("admin",) + chain.SYSTEM_NAMES
+DASHBOARD_PUSH_SECONDS = 5   # live dashboard refresh (rig temps, speeds)
+# Node API encryption. A server setting in config.toml, changed live with
+# `sudo systemctl reload classcoind`. Default "off" ON PURPOSE (MITM lab).
+TLS_MODES = ("off", "tls", "mtls")
 
 
 # ---------- Settings ----------
@@ -46,6 +63,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stratum-port", type=int, help="stratum TCP port")
     parser.add_argument("--genesis-difficulty", type=int,
                         help="difficulty for a NEW chain only (1 = easiest)")
+    parser.add_argument("--web-host", help="address for the web site")
+    parser.add_argument("--web-port", type=int, help="web site port")
+    parser.add_argument("--api-clients", help="api_clients.toml file (Node API)")
+    parser.add_argument("--node-api-host", help="address for the Node API")
+    parser.add_argument("--node-api-port", type=int, help="Node API port")
+    parser.add_argument("--node-api-tls", choices=TLS_MODES, help="Node API encryption")
+    parser.add_argument("--tls-dir", help="folder with ca.crt and node-api.crt/.key")
     return parser.parse_args(argv)
 
 
@@ -54,6 +78,7 @@ def load_settings(args: argparse.Namespace) -> dict:
     with open(args.config, "rb") as f:
         config = tomllib.load(f)
     server = config.get("server", {})
+    node_api = config.get("node_api", {})
     settings = {
         "coin_name": config.get("coin", {}).get("name", "ClassCoin"),
         "data_dir": Path(args.data_dir or server.get("data_dir", "/opt/classcoin/data")),
@@ -64,7 +89,16 @@ def load_settings(args: argparse.Namespace) -> dict:
         or config.get("new_chain", {}).get("genesis_difficulty", 2**24),
         "start_share_difficulty": config.get("stratum", {}).get("start_share_difficulty", 65536),
         "max_line_bytes": config.get("stratum", {}).get("max_line_bytes", 16384),
+        "web_host": args.web_host or server.get("web_host", "0.0.0.0"),
+        "web_port": args.web_port or server.get("web_port", 8080),
+        "api_clients_file": Path(args.api_clients or node_api.get(
+            "clients_file", str(HERE / "api_clients.toml"))),
+        "node_api_host": args.node_api_host or node_api.get("host", "0.0.0.0"),
+        "node_api_port": args.node_api_port or node_api.get("port", 8332),
+        "node_api_tls": args.node_api_tls or node_api.get("tls", "off"),
     }
+    settings["tls_dir"] = Path(args.tls_dir or node_api.get(
+        "tls_dir", str(settings["data_dir"] / "tls")))
     return settings
 
 
@@ -126,10 +160,12 @@ def friendly(number: float) -> str:
     return f"{number:,.2f}"
 
 
-def make_block_logger(the_chain: Chain, pool: StratumServer):
-    """Return a function that prints each new block in plain English."""
+def make_block_handler(node: Node, pool: StratumServer):
+    """Return the function the pool calls after it adds a block."""
+    the_chain = node.chain
 
     def on_block(block: Block, how: str, session: Session) -> None:
+        node.block_added(block, how)
         coinbase = block.txs[0]
         entry = the_chain.get(block.hash_hex())
         height = entry.height if entry else "?"
@@ -153,27 +189,226 @@ def make_block_logger(the_chain: Chain, pool: StratumServer):
 
 # ---------- Run ----------
 
-async def run(settings: dict) -> None:
+class EmbeddedServer(uvicorn.Server):
+    """uvicorn, running inside OUR event loop.
+
+    Normally uvicorn takes over Ctrl+C and SIGTERM. classcoind handles
+    those itself (so everything stops together), so we turn that off.
+    """
+
+    @contextlib.contextmanager
+    def capture_signals(self):
+        yield
+
+
+def make_http_server(app, tls_options: dict | None = None) -> EmbeddedServer:
+    """One quiet uvicorn server for a FastAPI app.
+
+    We load the config here, so a broken TLS file is an error we can catch.
+    """
+    config = uvicorn.Config(app, log_config=None, log_level="warning", access_log=False,
+                            lifespan="off", timeout_graceful_shutdown=2, **(tls_options or {}))
+    config.load()
+    return EmbeddedServer(config)
+
+
+def open_listen_socket(host: str, port: int) -> socket.socket:
+    """Open the TCP port ourselves.
+
+    If uvicorn opens it and the port is busy, uvicorn exits the WHOLE
+    program. Doing it here turns that into a normal error we can log.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError:
+        sock.close()
+        raise
+    sock.listen(100)
+    sock.setblocking(False)
+    return sock
+
+
+async def start_http(app, host: str, port: int, what: str,
+                     tls_options: dict | None = None) -> tuple[EmbeddedServer, asyncio.Task]:
+    """Start one web server. Raises OSError (port busy) or ssl.SSLError (bad cert)."""
+    server = make_http_server(app, tls_options)
+    sock = open_listen_socket(host, port)
+    task = asyncio.get_running_loop().create_task(server.serve(sockets=[sock]))
+    while not server.started:
+        if task.done():
+            sock.close()
+            raise RuntimeError(f"{what} could not start: {task.exception()}")
+        await asyncio.sleep(0.05)
+    return server, task
+
+
+def load_node_api_clients(path: Path) -> list[nodeapi.ApiClient] | None:
+    """Read api_clients.toml. None means: keep the Node API off."""
+    try:
+        clients = nodeapi.load_api_clients(path)
+    except (nodeapi.ApiClientError, tomllib.TOMLDecodeError) as err:
+        log.error("api_clients.toml has a mistake, Node API stays OFF: %s", err)
+        return None
+    if clients is None:
+        log.info("Node API is off (no %s).", path)
+        return None
+    if len(clients) == 0:
+        log.info("Node API is off (no clients in %s).", path)
+        return None
+    return clients
+
+
+def node_api_tls_options(mode: str, folder: Path) -> dict:
+    """uvicorn settings for the chosen encryption level.
+
+    off  = plain HTTP. Anyone on the network can read AND change the traffic.
+    tls  = encrypted. The server proves who it is with node-api.crt.
+    mtls = tls, and the client must ALSO show a cert signed by our CA.
+    Raises CertError if a needed file is missing. We never fall back to
+    plain HTTP by ourselves: a quiet downgrade is an attack, not a feature.
+    """
+    if mode not in TLS_MODES:
+        raise certs.CertError(f"tls must be one of {', '.join(TLS_MODES)}, not {mode!r}")
+    if mode == "off":
+        return {}
+    cert_file = folder / certs.SERVER_CERT
+    key_file = folder / certs.SERVER_KEY
+    ca_file = folder / certs.CA_CERT
+    needed = [cert_file, key_file]
+    if mode == "mtls":
+        needed.append(ca_file)
+    for path in needed:
+        if not path.exists():
+            raise certs.CertError(f"{path} is missing (see server/certs.py)")
+    options = {"ssl_certfile": str(cert_file), "ssl_keyfile": str(key_file)}
+    if mode == "mtls":
+        options["ssl_ca_certs"] = str(ca_file)
+        options["ssl_cert_reqs"] = ssl.CERT_REQUIRED
+    return options
+
+
+TLS_DESCRIPTIONS = {
+    "off": "with NO encryption (tls = off). Anyone on the network can read and change it",
+    "tls": "with TLS. Clients should check the server cert against ca.crt",
+    "mtls": "with mutual TLS. Clients need a cert signed by our CA",
+}
+
+
+class NodeApiService:
+    """The Node API listener (port 8332). SIGHUP restarts it with fresh settings."""
+
+    def __init__(self, node: Node) -> None:
+        self.node = node
+        self.server: EmbeddedServer | None = None
+        self.task: asyncio.Task | None = None
+        self.mode = "off"
+        self.busy = False
+
+    @property
+    def running(self) -> bool:
+        return self.server is not None
+
+    async def start(self, settings: dict) -> None:
+        """Start if api_clients.toml has clients. Any problem = stay off and say why."""
+        clients = load_node_api_clients(settings["api_clients_file"])
+        if clients is None:
+            return
+        mode = settings["node_api_tls"]
+        try:
+            options = node_api_tls_options(mode, settings["tls_dir"])
+            app = nodeapi.make_node_api_app(self.node, clients)
+            self.server, self.task = await start_http(
+                app, settings["node_api_host"], settings["node_api_port"], "Node API", options)
+        except (certs.CertError, OSError, ssl.SSLError, RuntimeError) as err:
+            log.error("Node API stays OFF: %s", err)
+            return
+        self.mode = mode
+        log.info("Node API listening on %s:%d %s.", settings["node_api_host"],
+                 settings["node_api_port"], TLS_DESCRIPTIONS[mode])
+        log.info("Node API clients: %s.", ", ".join(c.name for c in clients))
+
+    async def stop(self) -> None:
+        if self.server is None or self.task is None:
+            return
+        self.server.should_exit = True
+        await self.task
+        self.server = None
+        self.task = None
+
+    async def reload(self, args: argparse.Namespace) -> None:
+        """Read config.toml and api_clients.toml again, then restart the listener."""
+        if self.busy:
+            return
+        self.busy = True
+        try:
+            try:
+                settings = load_settings(args)
+            except (OSError, tomllib.TOMLDecodeError) as err:
+                log.error("config.toml has a mistake, Node API not changed: %s", err)
+                return
+            await self.stop()
+            await self.start(settings)
+        finally:
+            self.busy = False
+
+
+async def push_dashboard_forever(node: Node) -> None:
+    """Every few seconds, send fresh dashboard numbers to live browsers."""
+    while True:
+        await asyncio.sleep(DASHBOARD_PUSH_SECONDS)
+        try:
+            node.publish_dashboard()
+        except Exception:
+            log.exception("dashboard push failed (will try again)")
+
+
+async def run(settings: dict, args: argparse.Namespace) -> None:
     database = dbmod.Database(settings["data_dir"] / "chain.db")
     keys = load_or_make_keys(settings["data_dir"])
     the_chain = open_chain(database, keys, settings["genesis_difficulty"])
+    node = Node(the_chain, database, settings["coin_name"])
     rigs = stratum.load_rigs(settings["rigs_file"])
     pool = StratumServer(the_chain, database, rigs, settings["start_share_difficulty"],
                          settings["max_line_bytes"])
-    pool.on_block = make_block_logger(the_chain, pool)
+    node.pool = pool
+    pool.tx_source = node.mempool.txs
+    pool.on_block = make_block_handler(node, pool)
+
+    web_app = web.make_web_app(node)
+    web_server, web_task = await start_http(web_app, settings["web_host"],
+                                            settings["web_port"], "Web site")
+    log.info("Web site listening on %s:%d.", settings["web_host"], settings["web_port"])
+    node_api = NodeApiService(node)
+    await node_api.start(settings)
+
     await pool.start(settings["stratum_host"], settings["stratum_port"])
     log.info("%s node ready. Chain %s, height %d, difficulty %s.",
              settings["coin_name"], the_chain.chain_id, the_chain.height,
              friendly(chain.difficulty(the_chain.next_bits())))
     log.info("Stratum listening on %s:%d. Rigs registered: %s.",
              settings["stratum_host"], pool.port(), ", ".join(sorted(rigs)) or "none")
+    pusher = asyncio.get_running_loop().create_task(push_dashboard_forever(node))
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, stop.set)
     loop.add_signal_handler(signal.SIGINT, stop.set)
-    loop.add_signal_handler(signal.SIGHUP, lambda: reload_rigs(pool, settings["rigs_file"]))
+
+    def on_sighup() -> None:
+        """`systemctl reload`: re-read rigs.toml, config.toml [node_api], api_clients.toml."""
+        reload_rigs(pool, settings["rigs_file"])
+        loop.create_task(node_api.reload(args))
+
+    loop.add_signal_handler(signal.SIGHUP, on_sighup)
     await stop.wait()
     log.info("Stopping.")
+    pusher.cancel()
+    web_server.should_exit = True
+    await node_api.stop()
+    await web_task
     await pool.stop()
     database.close()
 
@@ -192,8 +427,9 @@ def reload_rigs(pool: StratumServer, path: Path) -> None:
 def main() -> None:
     logging.basicConfig(stream=sys.stdout, level=logging.INFO,
                         format="%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-    settings = load_settings(parse_args())
-    asyncio.run(run(settings))
+    args = parse_args()
+    settings = load_settings(args)
+    asyncio.run(run(settings, args))
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
-# ClassCoin server: node + stratum pool (web comes in Phase 3).
+# ClassCoin server: node, stratum pool (3333), web (8080), Node API (8332, optional).
 # Install:  sudo cp systemd/classcoind.service /etc/systemd/system/
 #           sudo systemctl daemon-reload && sudo systemctl enable --now classcoind
 # Logs:     journalctl -u classcoind -f
 # Reload rigs.toml without a restart:  sudo systemctl reload classcoind
 
 [Unit]
-Description=ClassCoin node and mining pool
+Description=ClassCoin node, mining pool and web site
 After=network-online.target
 Wants=network-online.target
 

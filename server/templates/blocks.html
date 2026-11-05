@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Blocks - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Blocks</h1>
+<table class="list">
+  <thead><tr><th>Height</th><th>Hash</th><th>Found by</th><th>Txs</th><th>Reward</th><th>Difficulty</th><th>Time</th></tr></thead>
+  <tbody>
+  {% for b in blocks %}
+    <tr>
+      <td><a href="/block/{{ b.height }}">{{ b.height }}</a></td>
+      <td class="mono"><a href="/block/{{ b.hash }}">{{ b.hash[:16] }}...</a></td>
+      <td>{{ b.found_by }}</td>
+      <td>{{ b.tx_count }}</td>
+      <td>{{ b.reward_coins }}</td>
+      <td>{{ b.difficulty | number }}</td>
+      <td>{{ b.timestamp | when }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if older is not none %}<p><a href="/blocks?before={{ older }}">Older blocks</a></p>{% endif %}
+{% endblock %}

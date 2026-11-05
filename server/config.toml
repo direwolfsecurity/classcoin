@@ -10,7 +10,24 @@ data_dir = "/opt/classcoin/data"          # chain.db and server_keys.json live h
 rigs_file = "/opt/classcoin/server/rigs.toml"
 stratum_host = "0.0.0.0"
 stratum_port = 3333
-web_port = 8080                           # used from Phase 3
+web_host = "0.0.0.0"
+web_port = 8080                           # dashboard, explorer, files for the Pis
+
+[node_api]
+# JSON API for other services (Rosenbank, scripts). Stays OFF if the
+# clients file does not exist. ufw should only allow the client IPs.
+clients_file = "/opt/classcoin/server/api_clients.toml"
+host = "0.0.0.0"
+port = 8332
+# Encryption for the Node API. Change it, then: sudo systemctl reload classcoind
+#   "off"  = plain HTTP. Anyone on the network can read and change the traffic.
+#            Starts this way ON PURPOSE: the bank <-> node MITM lab.
+#   "tls"  = encrypted. The node proves who it is with node-api.crt.
+#   "mtls" = tls, and the client must also show a cert signed by our CA.
+# Make the certs first:  python3 server/certs.py ca / server --ip ... / client rosenbank
+# If a cert file is missing, the Node API stays OFF (it never quietly drops to "off").
+tls = "off"
+tls_dir = "/opt/classcoin/data/tls"
 
 [new_chain]
 # Used ONLY when there is no chain yet (first start, or after a reset).

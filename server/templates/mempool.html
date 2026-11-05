@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Mempool - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Mempool</h1>
+<p class="muted">Signed transactions waiting for a miner to put them in a block.</p>
+{% include "_tx_table.html" %}
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ coin_name }} dashboard{% endblock %}
+{% block body_class %}projector{% endblock %}
+{% block content %}
+<div id="banner" class="banner hidden"></div>
+<div id="paused" class="paused hidden">MINING IS PAUSED</div>
+
+<section class="stats">
+  <div class="stat"><span class="label">Height</span><span class="value" id="s-height">-</span></div>
+  <div class="stat"><span class="label">Difficulty</span><span class="value" id="s-difficulty">-</span></div>
+  <div class="stat"><span class="label">Network speed</span><span class="value" id="s-hashrate">-</span></div>
+  <div class="stat"><span class="label">Block time</span><span class="value" id="s-blocktime">-</span></div>
+  <div class="stat"><span class="label">Block reward</span><span class="value" id="s-reward">-</span></div>
+  <div class="stat"><span class="label">Supply</span><span class="value" id="s-supply">-</span></div>
+  <div class="stat"><span class="label">Burned</span><span class="value" id="s-burned">-</span></div>
+  <div class="stat"><span class="label">Mempool</span><span class="value" id="s-mempool">-</span></div>
+</section>
+
+<div class="grid">
+  <section class="panel wide">
+    <h2>Rigs</h2>
+    <div id="rigs" class="rigs"><p class="muted">No rigs yet.</p></div>
+  </section>
+
+  <section class="panel">
+    <h2>Latest blocks</h2>
+    <table class="list">
+      <thead><tr><th>#</th><th>Found by</th><th>Reward</th><th>Time</th></tr></thead>
+      <tbody id="blocks"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Richest</h2>
+    <table class="list">
+      <thead><tr><th>Address</th><th>Coins</th></tr></thead>
+      <tbody id="leaders"></tbody>
+    </table>
+    <h2>Server accounts</h2>
+    <table class="list">
+      <thead><tr><th>Name</th><th>Coins</th></tr></thead>
+      <tbody id="system"></tbody>
+    </table>
+  </section>
+</div>
+<p id="live" class="live">Connecting...</p>
+{% endblock %}
+{% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}
