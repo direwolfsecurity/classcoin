@@ -52,7 +52,7 @@ def test_defaults_are_not_shared() -> None:
     ("target_block_seconds", 3601),
     ("target_block_seconds", 1.5),
     ("target_block_seconds", True),
-    ("paused", 1),
+    ("require_signatures", 1),
     ("split_mode", "random"),
     ("ranked_split", [50, "30"]),
     ("ranked_split", []),
@@ -89,20 +89,22 @@ def test_set_records_history() -> None:
 def test_copy_is_independent() -> None:
     p = ParamSet()
     q = p.copy()
-    q.apply_changes({"paused": True}, 1, "x")
-    assert p.get("paused") is False
+    q.apply_changes({"require_signatures": False}, 1, "x")
+    assert p.get("require_signatures") is True
     assert p.history == []
 
 
 def test_memo_round_trip() -> None:
     changes = {"vault_capacity": [1000 * COIN, 2500 * COIN, 6000 * COIN, 15000 * COIN],
-               "paused": True}
+               "require_signatures": False}
     memo = params.changes_to_memo(changes)
     assert params.parse_changes(memo) == changes
 
 
 @pytest.mark.parametrize("memo", ["not json", "5", "[]", "{}", '{"nope": 1}',
-                                  '{"paused": 1}', '{"paused": true, "paused": false}'])
+                                  '{"require_signatures": 1}',
+                                  '{"check_tx_nonce": true, "check_tx_nonce": false}',
+                                  '{"paused": true}'])
 def test_bad_memos(memo: str) -> None:
     with pytest.raises(ParamError):
         params.parse_changes(memo)

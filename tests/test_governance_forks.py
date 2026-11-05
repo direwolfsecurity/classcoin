@@ -96,7 +96,7 @@ def test_second_tx_checked_on_top_of_first(c: Chain, admin: Player) -> None:
 
 
 def test_bad_memo_shapes_rejected(c: Chain, admin: Player) -> None:
-    for memo in ('64', '[]', '{}', 'not json', '{"paused":true,"paused":false}'):
+    for memo in ('64', '[]', '{}', 'not json', '{"check_tx_nonce":true,"check_tx_nonce":false}'):
         t = txmod.make_governance(admin.key, memo, 0, c.chain_id)
         with pytest.raises(BlockError):
             mine(c, Player().address, [t])

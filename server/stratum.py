@@ -217,6 +217,8 @@ class StratumServer:
         self.all_jobs: dict[str, Job] = {}   # every live job, for the share-stealing lab
         self.job_counter = 0
         self.server: asyncio.AbstractServer | None = None
+        # Whole-network pause. A server setting, never stored on-chain.
+        self.network_paused = False
 
     # ---------- Starting and stopping ----------
 
@@ -410,10 +412,23 @@ class StratumServer:
     # ---------- Jobs ----------
 
     def _is_paused(self, session: Session) -> bool:
-        """No work while the whole chain or this rig is paused."""
-        if self.chain.params.get("paused"):
+        """No work while the whole network or this rig is paused."""
+        if self.network_paused:
             return True
         return session.rig is not None and session.rig.paused
+
+    def set_network_paused(self, paused: bool) -> None:
+        """Pause or resume the whole network.
+
+        This is a server setting, not a chain param. A governance tx
+        could never un-pause a chain that is not making blocks.
+        """
+        was_paused = self.network_paused
+        self.network_paused = paused
+        for session in list(self.sessions):
+            self._push_config(session)
+            if was_paused and not paused and session.authorized:
+                self._send_job(session, clean=True)
 
     def _coinbase_memo(self, session: Session) -> str:
         """Coinbase data: who mined it, plus the extranonce.

@@ -1,10 +1,20 @@
+# Python
 venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Chain + game data (includes server_keys.json)
 data/
 *.db
 *.db-wal
 *.db-shm
-__pycache__/
-*.pyc
-.pytest_cache/
+
+# Secrets: only *.example.* copies with fake values are committed
 server/secrets.toml
 server/rigs.toml
+server/api_clients.toml
+*.env
+*.key
+*.pem
+server_keys.json

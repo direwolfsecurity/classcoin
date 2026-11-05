@@ -73,7 +73,7 @@ def load_settings(args: argparse.Namespace) -> dict:
 def load_or_make_keys(data_dir: Path) -> dict[str, str]:
     """Load the server's private keys (hex), or make them the first time.
 
-    admin signs parameter changes. MINE_ESCROW, BANK and BOUNTY_ESCROW
+    admin signs parameter changes. MINE_ESCROW, CENTRAL_BANK and BOUNTY_ESCROW
     hold game money. This file is secret: only the classcoin user may read it.
     """
     path = data_dir / KEYS_FILE

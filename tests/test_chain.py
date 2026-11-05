@@ -57,7 +57,7 @@ def test_bad_genesis_rejected(admin: Player) -> None:
 
 def test_genesis_names_system_addresses(c: Chain) -> None:
     assert c.system_addresses == system_addresses()
-    assert c.ledger.is_system(SYSTEM["BANK"].address)
+    assert c.ledger.is_system(SYSTEM["CENTRAL_BANK"].address)
     assert not c.ledger.is_system(c.admin_address)
 
 
@@ -222,7 +222,7 @@ def test_fee_below_minimum(c: Chain) -> None:
 
 
 def test_system_address_pays_no_min_fee(c: Chain) -> None:
-    bank = SYSTEM["BANK"]
+    bank = SYSTEM["CENTRAL_BANK"]
     mine(c, bank.address)  # give the bank some coins
     player = Player()
     payout = txmod.make_transfer(bank.key, player.address, 5 * COIN, 0, 0, c.chain_id)

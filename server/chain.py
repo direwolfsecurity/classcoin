@@ -43,7 +43,7 @@ MAX_BLOCK_TXS = 2000        # most transactions in one block
 GENESIS_MEMO_PREFIX = "genesis "
 SYSTEM_MEMO_PREFIX = "system "
 # Server-held addresses. The genesis block names them, in this order.
-SYSTEM_NAMES = ("MINE_ESCROW", "BANK", "BOUNTY_ESCROW")
+SYSTEM_NAMES = ("MINE_ESCROW", "CENTRAL_BANK", "BOUNTY_ESCROW")
 
 
 class BlockError(ValueError):

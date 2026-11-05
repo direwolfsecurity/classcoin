@@ -9,6 +9,28 @@ Raspberry Pi 4 mining rigs that students fight over. The instructor must be
 able to change almost anything live and wipe everything back to zero coins
 at any time.
 
+## Two parts, one repo
+
+This one repo (`/opt/classcoin`) holds both halves of the system:
+
+- **The server** (Ubuntu 24.04 VM): everything under `server/`, plus
+  `wallet/`, `coinctl.py`, `systemd/classcoind.service` and `tests/`.
+  Set up by `server-setup.sh`. Full Python 3.12 venv, allowed deps only.
+- **The Pi miner**: `miner/miner.py` and `miner/install.sh`, plus
+  `systemd/classcoin-miner.service`. The server hosts these files; Pis
+  download them. Much stricter rules (see Hard constraints 1 and 2).
+
+Before editing a file, check which side it runs on and follow that side's
+rules. Code shared by both sides does not exist: the miner copies the few
+things it needs (header layout, hashing) using stdlib only.
+
+## Secrets never go in git
+
+The repo is pushed to GitHub. These stay gitignored and must never be
+committed: `data/` (chain DB, `server_keys.json`), `server/rigs.toml`,
+`server/api_clients.toml`, `server/secrets.toml`, any `*.env`, any private
+key. Only `*.example.*` versions are committed, with fake values.
+
 ## Hard constraints (do not violate)
 
 1. **The Pi is a miner only.** `miner/miner.py` is ONE file, standard
@@ -24,8 +46,9 @@ at any time.
    per rig from the admin site.
 3. **The server is the node and the game.** Ubuntu 24.04 VM on Proxmox,
    Python 3.12 in a venv at `/opt/classcoin/venv`. Dependencies allowed:
-   fastapi, uvicorn, jinja2, cryptography, paho-mqtt, pytest. Nothing else
-   without asking.
+   fastapi, uvicorn, jinja2, cryptography, paho-mqtt, pytest, and httpx
+   (tests only, for FastAPI's TestClient; never imported by server code).
+   Nothing else without asking. The Pi miner uses none of these (see 1).
 4. **Air-gapped friendly.** No internet access assumed at runtime. No CDNs in
    web pages. The server hosts the miner and install script itself.
 5. **Readable by students.** Students read below grade level and some are ESL
@@ -51,7 +74,7 @@ One daemon on the server, `classcoind`, runs in a single asyncio event loop:
 
 - **Node**: chain rules, block validation, mempool, balances (SQLite, WAL mode)
 - **Stratum-lite server**: TCP port 3333, line-delimited JSON-RPC
-- **Game engine**: rigs, flags, payout splits, collectors, vaults, bank, shop
+- **Game engine**: rigs, flags, payout splits, collectors, vaults, shop
 - **Web**: FastAPI on port 8080 — projector dashboard, explorer, player pages,
   wallet, admin site, and file hosting for the Pi miner
 - **MQTT publisher** (optional): events to the Cyber City Mosquitto broker
@@ -76,7 +99,7 @@ classcoin/
       players.py       # accounts, aliases, flag tokens
       rigs.py          # rig registry, flag tracking, payout splits
       economy.py       # collectors, vaults, upgrades, coin sinks
-      bank.py          # shop, purchases, perks
+      shop.py          # in-game shop, purchases, perks
       combat.py        # shields, raid caps, takeover events
       bounties.py      # instructor + player bounties
       achievements.py  # skill badges
@@ -114,10 +137,15 @@ page). Rules:
   they revert automatically.
 
 **Live:** target block time, difficulty override, block reward, halving
-interval, min fee, share difficulty target, job refresh interval, pause,
+interval, min fee, share difficulty target, job refresh interval,
 all lab toggles, all game numbers (payout split mode, hold-time cap,
 collector caps, vault levels and prices, shop prices, shield length, raid
 cap, baseline income, bounty limits, allow_personal_miners).
+
+**Server settings, NOT chain params:** pausing the whole network. A
+governance tx can't un-pause a chain that isn't making blocks, so pause
+lives in the daemon (admin site / `coinctl pause`), stops sending jobs, and
+is never recorded on-chain. Per-rig pauses are also server settings.
 
 **Reset-only** (fixed for the life of a chain): header format, units, hash
 function, address format, genesis.
@@ -161,8 +189,20 @@ function, address format, genesis.
   bounty claims, and player-to-player deals).
 - **Special server addresses** (keys held by the server, listed on the
   dashboard so the money flow is transparent):
-  `MINE_ESCROW` (receives rig coinbase rewards), `BANK` (receives purchases),
-  `BOUNTY_ESCROW` (holds posted bounties).
+  `MINE_ESCROW` (receives rig coinbase rewards), `CENTRAL_BANK` (the
+  treasury: receives unclaimed coins and shop perk purchases),
+  `BOUNTY_ESCROW` (holds posted bounties). The `CENTRAL_BANK` key belongs to
+  the instructor; it is how the instructor funds the optional Rosenbank
+  exchange (separate service, see "Node API").
+
+### Unclaimed coins go to CENTRAL_BANK
+Every case is a real, logged on-chain transfer, shown on the dashboard:
+- A rig block with no valid flag holders.
+- Collector production above `collector_cap`.
+- Collector balances of players who haven't collected in
+  `unclaimed_after_days` (live param, default 7). Swept once a day.
+- All collector balances at `season-end`, before the Hall of Fame is written.
+- Unclaimed block fees stay burned (chain rule from Phase 1), not swept.
 
 ## Stratum-lite protocol (TCP 3333)
 
@@ -250,7 +290,7 @@ Adding rigs does NOT add coins: block time is fixed, so difficulty rises
 and network output stays ~3,000 coins/hour. Each rig's share shrinks, and
 slow city rigs (1 throttled core) will rarely win a block. That is what the
 per-rig payout multiplier is for: a multiplier above 1.0 pays the extra out
-of `BANK` as a real transfer. If `BANK` can't cover it, the bonus is skipped
+of `CENTRAL_BANK` as a real transfer. If `CENTRAL_BANK` can't cover it, the bonus is skipped
 and the admin page shows a warning. Watch supply vs burned on the dashboard
 and adjust rewards or prices if it gets out of balance.
 
@@ -276,7 +316,7 @@ invalidates every flag at once.
     dashboard ("pi-train: DCC train control").
 - **Per-rig settings** (admin site, live, pushed with `rig.config`):
   workers, paused, temp limits, max flags, payout multiplier (so a slow city
-  rig can still be worth fighting over; paid from `BANK`), blackout, and a mining schedule
+  rig can still be worth fighting over; paid from `CENTRAL_BANK`), blackout, and a mining schedule
   (e.g. pause pi-train during demo days).
 - The rig map on the dashboard shows each rig's model, temperature, speed,
   paused reason, and flag holders.
@@ -293,7 +333,7 @@ invalidates every flag at once.
     `hold_cap_minutes` (default 120)
   - `ranked`: oldest to newest get 50 / 30 / 20 (configurable list)
   - `king`: oldest flag takes 100%
-- A rig with no valid flags pays its rewards to `BANK` (the house wins).
+- A rig with no valid flags pays its rewards to `CENTRAL_BANK` (the house wins).
 - Accepted reality, document it in the labs: whoever controls a rig
   controls what its miner reports. A compromised host can lie. Defenders can
   respond with file integrity checks, hardening, and monitoring.
@@ -301,7 +341,7 @@ invalidates every flag at once.
 ### Collector → Vault (the gold mine loop)
 - Collector = pending coin owed to a player, held in `MINE_ESCROW`.
   It has a cap (live param). Production beyond the cap is lost and goes to
-  `BANK`. Players have to show up and collect.
+  `CENTRAL_BANK`. Players have to show up and collect.
 - **Collect** = player clicks Collect (or runs `wallet.py collect`), signing a
   request with their key; the server sends a real transfer from
   `MINE_ESCROW` to the player's address.
@@ -313,10 +353,10 @@ invalidates every flag at once.
 - **Baseline income**: every player's collector gets a small amount per
   block regardless of rigs (live param), so nobody gets wiped out and quits.
 
-### Bank and shop
-- Purchases are on-chain transfers to `BANK` with the item id in `memo`.
+### In-game shop
+- Purchases are on-chain transfers to `CENTRAL_BANK` with the item id in `memo`.
   The game grants the item when the tx is confirmed.
-- Upgrade costs are **burned** (coin sink). Perk purchases go to `BANK`.
+- Upgrade costs are **burned** (coin sink). Perk purchases go to `CENTRAL_BANK`.
 - Item categories:
   - Upgrades: vault level, collector cap
   - Consumables: shield (N hours), post a bounty, crew tag (cosmetic)
@@ -355,13 +395,38 @@ reported a vulnerability (instructor-granted).
 
 ### Events
 Scheduled or instant from the admin site: gold rush (reward multiplier),
-halving day, sale at the bank, double collector cap, rig blackout (one rig
+halving day, sale at the shop, double collector cap, rig blackout (one rig
 pays nothing), flag amnesty (all shields off). All announced on the
 projector, all revert automatically.
 
 ### Seasons
 `coinctl season-end` writes the top players, richest vaults and most
 achievements to the Hall of Fame, then runs a full reset.
+
+## Node API (port 8332) and message signing
+
+A separate JSON API for other services (the optional Rosenbank, future
+shops, scripts). ClassCoin must run normally when no client uses it.
+
+- Clients and API keys come from `server/api_clients.toml` (gitignored)
+  until Phase 5 moves them to the admin site. Every request needs
+  `Authorization: Bearer <key>`. Each client has a name and a list of
+  allowed scopes: `read`, `submit`.
+- `read`: `GET /v1/info` (height, tip hash, chain_id, difficulty, params
+  version), `GET /v1/block/{height_or_hash}`, `GET /v1/tx/{txid}` (with
+  confirmations), `GET /v1/address/{addr}` (balance, nonce),
+  `GET /v1/address/{addr}/txs?since_height=N`, `GET /v1/mempool`.
+- `submit`: `POST /v1/tx` (a fully signed tx; same validation as any other).
+- The node NEVER holds a client's private keys. Clients sign their own txs.
+- Every response includes `chain_id`, so clients detect a reset.
+- Firewall: ufw allows 8332 only from the IPs listed for each client.
+
+**Message signing** (used to prove you own an address, e.g. linking a
+wallet to a bank account): `wallet.py sign-message` and the browser wallet
+sign `"ClassCoin Signed Message\n" + chain_id + "\n" + message` with
+Ed25519. The prefix means a signed message can never be valid as a
+transaction. `tx.py` provides `verify_message(pubkey, message, sig,
+chain_id)`.
 
 ## Web (port 8080)
 
@@ -419,6 +484,12 @@ city job (train control, kiosk, Cyber Cube, etc.) is out of scope and costs
 the player their flags on every rig. Attacking the city systems themselves
 is a separate, instructor-run lab, never part of the mining game.
 
+## Related services
+
+`rosenbank` (separate repo, separate VM, optional) is the fiat bank and
+coin exchange for Rosenbucks. It only talks to ClassCoin through the Node
+API. Nothing in this repo may depend on it.
+
 ## MQTT (optional, Cyber City)
 
 If enabled, publish to the existing broker:
@@ -433,10 +504,10 @@ Fire-and-forget; the node must never stall if the broker is down.
 1. `chain.py` + `tx.py` + `params.py` + tests: genesis, hashing, bits,
    merkle, retarget, validation, governance txs. Pytest at trivial difficulty.
 2. `stratum.py` + `miner.py`: one Pi mines real blocks against the server.
-3. Dashboard + explorer with SSE.
+3. Dashboard + explorer with SSE. Node API (8332) + message signing.
 4. Wallet CLI + browser wallet + transfers + mempool.
 5. `coinctl` + admin site (live params, reset, players, rigs).
-6. Game layer: flags + KotH splits → collectors/vaults → bank/shop →
+6. Game layer: flags + KotH splits → collectors/vaults → shop →
    shields/raid cap → bounties → achievements → events → seasons.
 7. MQTT events.
 7b. Onboard city rigs ONE AT A TIME: install as `city`, watch its temp and

@@ -28,7 +28,7 @@ class Ledger:
 
     chain_id: str
     admin_address: str
-    system_addresses: dict[str, str]  # name -> address, like "BANK" -> "cc12..."
+    system_addresses: dict[str, str]  # name -> address, like "CENTRAL_BANK" -> "cc12..."
     height: int = -1  # -1 means "no blocks yet", genesis makes it 0
     balances: dict[str, int] = field(default_factory=dict)
     nonces: dict[str, int] = field(default_factory=dict)
@@ -59,7 +59,7 @@ class Ledger:
         return self.nonces.get(address, 0)
 
     def is_system(self, address: str) -> bool:
-        """True for server-held addresses (MINE_ESCROW, BANK, BOUNTY_ESCROW)."""
+        """True for server-held addresses (MINE_ESCROW, CENTRAL_BANK, BOUNTY_ESCROW)."""
         return address in self.system_addresses.values()
 
     def supply(self) -> int:
