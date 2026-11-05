@@ -37,9 +37,10 @@ def mine_one(miner: FakeMiner, last_job=None):
     return job
 
 
-def escrow_key(d: Daemon):
+def bank_key(d: Daemon):
+    """CENTRAL_BANK's key. With no flag holders, rig rewards end up there (the house wins)."""
     keys = json.loads((d.data_dir / "server_keys.json").read_text())
-    return txmod.private_key_from_hex(keys["MINE_ESCROW"])
+    return txmod.private_key_from_hex(keys["CENTRAL_BANK"])
 
 
 class SseListener(threading.Thread):
@@ -76,8 +77,9 @@ def test_tx_from_node_api_gets_mined_and_shows_everywhere(daemon: Daemon) -> Non
 
     miner = FakeMiner("127.0.0.1", daemon.port)
     assert miner.login("pi01.e2e", RIG_KEY)["result"] is True
-    job = mine_one(miner)                     # MINE_ESCROW now has coins
+    job = mine_one(miner)                     # reward -> MINE_ESCROW -> swept to CENTRAL_BANK
     wait_for(lambda: listener.blocks, 10, "SSE block event")
+    job = mine_one(miner, job)                # this block confirms the sweep
     assert listener.blocks[-1]["found_by"] == "pi01"
 
     reader = api(daemon, READ_KEY)
@@ -87,9 +89,10 @@ def test_tx_from_node_api_gets_mined_and_shows_everywhere(daemon: Daemon) -> Non
 
     # The server pays a player (a system address pays no fee). Signed here, not by the node.
     player = Player()
-    key = escrow_key(daemon)
-    escrow = txmod.address_from_pubkey(txmod.pubkey_hex(key))
-    nonce = reader.get(f"/v1/address/{escrow}").json()["pending_nonce"]
+    key = bank_key(daemon)
+    bank = txmod.address_from_pubkey(txmod.pubkey_hex(key))
+    wait_for(lambda: reader.get(f"/v1/address/{bank}").json()["balance"] > 0, 10, "bank coins")
+    nonce = reader.get(f"/v1/address/{bank}").json()["pending_nonce"]
     t = txmod.make_transfer(key, player.address, 5 * COIN, 0, nonce, chain_id, "e2e payout")
     r = api(daemon, SUBMIT_KEY).post("/v1/tx", json=t.to_dict())
     assert r.status_code == 200, r.text
@@ -115,7 +118,7 @@ def test_tx_from_node_api_gets_mined_and_shows_everywhere(daemon: Daemon) -> Non
 
 def test_message_signature_refused_by_real_node(daemon: Daemon) -> None:
     chain_id = api(daemon, READ_KEY).get("/v1/info").json()["chain_id"]
-    key = escrow_key(daemon)
+    key = bank_key(daemon)
     pub = txmod.pubkey_hex(key)
     t = txmod.Transaction(txmod.TRANSFER, pub, Player().address, COIN, 0, 0, "")
     sig = txmod.sign_message(key, t.canonical_bytes().decode(), chain_id)

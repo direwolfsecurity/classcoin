@@ -257,13 +257,16 @@ def test_cli_end_to_end(tmp_path: Path) -> None:
         miner = FakeMiner("127.0.0.1", d.port)
         miner.login("pi01.cli", RIG_KEY)
         job = miner.wait_job()
-        miner.submit(job, miner.solve(job))          # MINE_ESCROW gets 50 coins
+        miner.submit(job, miner.solve(job))          # 50 coins: escrow, then swept to the bank
         wait_for(lambda: d.height() >= 1, 10, "block 1")
+        job = miner.wait_job(newer_than=job)
+        miner.submit(job, miner.solve(job))          # confirms the sweep to CENTRAL_BANK
+        wait_for(lambda: d.height() >= 2, 10, "block 2")
 
         keys = json.loads((d.data_dir / "server_keys.json").read_text())
-        escrow_wallet = tmp_path / "escrow.json"
+        escrow_wallet = tmp_path / "bank.json"
         out = run_wallet("--wallet", str(escrow_wallet), "--server", server,
-                         "import-key", keys["MINE_ESCROW"])
+                         "import-key", keys["CENTRAL_BANK"])
         assert "Your address" in out
         player_wallet = tmp_path / "player.json"
         run_wallet("--wallet", str(player_wallet), "--server", server, "new")

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ p.alias }} - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>{{ p.alias }}{% if p.crew_tag %} <span class="muted">[{{ p.crew_tag }}]</span>{% endif %}</h1>
+<section class="panel">
+  <h2>Flags held</h2>
+  <ul class="happening">
+  {% for f in p.flags %}
+    <li><b>{{ f.rig_id }}</b>: {{ f.minutes }} min{% if not f.counted %} <span class="muted">(waiting: the rig is full)</span>{% endif %}</li>
+  {% else %}
+    <li class="muted">No flags right now.</li>
+  {% endfor %}
+  </ul>
+  <p>Vault level {{ p.vault_level }}{% if p.address %} &middot; wallet <a class="mono" href="/address/{{ p.address }}">{{ p.address[:14] }}...</a>{% endif %}</p>
+</section>
+
+<div id="private" class="hidden" data-alias="{{ p.alias }}">
+  <section class="panel">
+    <h2>Your flag token (secret)</h2>
+    <p>To plant your flag on a rig, make a file named <span class="mono">{{ p.alias }}</span> in
+    <span class="mono">/opt/classcoin/flags/</span> on that rig, holding exactly this token:</p>
+    <p class="mono wrap big" id="token"></p>
+    <p class="muted">Anyone who has your token can plant flags FOR you, not against you. A new chain (reset) gives you a new token.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Collector and vault</h2>
+    <table class="facts">
+      <tr><th>Collector</th><td class="big" id="collector"></td></tr>
+      <tr><th>Wallet balance</th><td id="balance"></td></tr>
+      <tr><th>Vault size</th><td id="vault"></td></tr>
+      <tr><th>Wallet</th><td class="mono" id="address"></td></tr>
+    </table>
+    <p><button id="collect-btn">Collect</button> <span id="collect-msg"></span></p>
+    <p class="muted">Collect needs your wallet on this browser (the <a href="/wallet">wallet page</a>, over HTTPS),
+    or run <span class="mono">py wallet.py collect</span>.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Link your wallet</h2>
+    <p class="muted">Proves the wallet is yours by signing a one-time message. Collected coins go to it.</p>
+    <p><button id="link-btn">Link the wallet on this browser</button> <span id="link-msg"></span></p>
+    <p class="muted">Using wallet.py instead? Get a challenge, sign it, paste the result:</p>
+    <p><button id="challenge-btn">Get a challenge</button> <span class="mono wrap" id="challenge"></span></p>
+    <p>Public key <input id="link-pubkey" class="wide-input mono" maxlength="64"><br>
+       Signature <input id="link-sig" class="wide-input mono" maxlength="128">
+       <button id="link-paste-btn">Link</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>Change your password</h2>
+    <p>Old <input id="pw-old" type="password" maxlength="128"> New <input id="pw-new" type="password" maxlength="128">
+      <button id="pw-btn">Change</button> <span id="pw-msg"></span></p>
+    <p><button id="logout-btn">Log out</button></p>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Recent</h2>
+  <ul class="happening">
+  {% for e in p.feed %}
+    <li>{{ e.at | when }}: {{ e.kind }}{% if e.rig_id %} on {{ e.rig_id }}{% endif %}{% if e.alias and e.alias != p.alias %} by {{ e.alias }}{% endif %}{% if e.amount %} ({{ e.amount | coins }} coins){% endif %}</li>
+  {% else %}
+    <li class="muted">Nothing yet.</li>
+  {% endfor %}
+  </ul>
+</section>
+{% if not me %}<p><a href="/login">Log in</a> to see your private page.</p>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="/static/wallet-core.js"></script>
+<script src="/static/player.js"></script>
+{% endblock %}

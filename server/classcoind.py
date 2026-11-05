@@ -35,10 +35,12 @@ import certs
 import chain
 import db as dbmod
 import nodeapi
+import playerweb
 import stratum
 import tx as txmod
 import web
 from chain import Block, Chain
+from game.economy import Game
 from node import Node
 from stratum import Session, StratumServer
 
@@ -407,6 +409,9 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
         log.error("rigs.toml has a mistake, not imported: %s", err)
     admin.load_rigs_into_pool()
     admin.restore_pause_setting()
+    game = Game(node, keys)
+    node.game = game
+    pool.on_flags = game.on_flags
     rigs = pool.rigs
 
     https_options = web_https_options(settings)
@@ -417,6 +422,7 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
     auth = adminweb.AdminAuth(token, adminweb.AllowList(settings["admin_allow_file"]),
                               settings["admin_require_https"])
     adminweb.install(web_app, admin, auth)
+    playerweb.install(web_app, game)
     web_servers = []
     web_servers.append(await start_http(web_app, settings["web_host"],
                                         settings["web_port"], "Web site"))

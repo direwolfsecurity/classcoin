@@ -444,6 +444,25 @@ async def rename_player(request: Request, alias: str) -> Response:
     return ok()
 
 
+@router.post("/admin/api/players/{alias}/password")
+async def player_password(request: Request, alias: str) -> Response:
+    who = check_admin(request)
+    return ok({"password": admin_of(request).set_password(alias, who)})
+
+
+@router.post("/admin/api/passwords")
+async def passwords_for_new(request: Request) -> Response:
+    who = check_admin(request)
+    return ok(admin_of(request).passwords_for_new_players(who))
+
+
+@router.post("/admin/api/flags/rotate")
+async def rotate_flags(request: Request) -> Response:
+    who = check_admin(request)
+    admin_of(request).rotate_flag_secret(who)
+    return ok()
+
+
 @router.post("/admin/api/players/{alias}/address")
 async def set_player_address(request: Request, alias: str) -> Response:
     who = check_admin(request)

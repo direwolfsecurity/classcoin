@@ -17,6 +17,7 @@ Linux: python3 instead of py, and the library is: sudo apt install python3-crypt
   py wallet.py history [ADDRESS]                   your transactions
   py wallet.py send TO AMOUNT [--fee F] [--memo M] send coins
   py wallet.py tx TXID                             check one transaction
+  py wallet.py collect                             move your game collector into your wallet
   py wallet.py sign-message "TEXT"                 prove you own your address
   py wallet.py verify-message PUBKEY SIG "TEXT"    check someone else's proof
   py wallet.py export-key                          show your private key (backup)
@@ -40,6 +41,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -68,6 +70,7 @@ COIN = 100_000_000                       # base units in one coin
 MEMO_MAX = 64
 TX_DOMAIN = "classcoin:"                 # same as server/tx.py
 MESSAGE_DOMAIN = "ClassCoin Signed Message\n"
+GAME_DOMAIN = "ClassCoin Game Request\n"        # same as server/tx.py
 DEFAULT_WALLET = Path.home() / ".classcoin" / "wallet.json"
 DEFAULT_SERVER = "http://127.0.0.1:8080"
 HEX_DIGITS = "0123456789abcdef"
@@ -183,6 +186,14 @@ def verify_message(pub_hex: str, message: str, sig_hex: str, chain_id: str) -> b
     except (InvalidSignature, ValueError):
         return False
     return True
+
+
+# ---------- Game requests (Collect) ----------
+
+def game_request_bytes(request: dict, chain_id: str) -> bytes:
+    """Its own prefix: a game request can never be a transaction or a message."""
+    text = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return (GAME_DOMAIN + chain_id + "\n").encode("ascii") + text.encode("ascii")
 
 
 # ---------- The wallet file ----------
@@ -401,6 +412,21 @@ def cmd_send(args: argparse.Namespace, server: Server, data: dict) -> None:
     print(f"It is in the mempool now. Watch it: {server.url}/tx/{result['txid']}")
 
 
+def cmd_collect(args: argparse.Namespace, server: Server, data: dict) -> None:
+    """Sign a Collect request. The game sends your collector coins to this wallet."""
+    key = load_key(data)
+    address = address_from_pubkey(pubkey_hex(key))
+    chain_id = server.get("/api/info")["chain_id"]
+    request = {"action": "collect", "address": address, "time": int(time.time())}
+    signature = key.sign(game_request_bytes(request, chain_id)).hex()
+    reply = server.post("/api/game/collect", {"request": request, "pubkey": pubkey_hex(key),
+                                              "signature": signature})
+    result = reply["result"]
+    print(f"Collected {result['amount_coins']} coins for {result['alias']}.")
+    print("They arrive with the next block. Still in your collector: "
+          f"{format_coins(result['left'])} coins.")
+
+
 def cmd_tx(args: argparse.Namespace, server: Server) -> None:
     info = server.get(f"/api/tx/{args.txid}")
     print(f"{info['type']} {format_coins(info['amount'])} coins, fee {format_coins(info['fee'])}")
@@ -462,6 +488,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     verify.add_argument("signature")
     verify.add_argument("message")
     verify.add_argument("--chain-id")
+    sub.add_parser("collect", help="collect your game coins into this wallet")
     sub.add_parser("export-key", help="show your private key")
     imp = sub.add_parser("import-key", help="make a wallet file from a key you have")
     imp.add_argument("key_hex")
@@ -507,6 +534,8 @@ def run(args: argparse.Namespace) -> None:
         cmd_send(args, server, data)
     elif args.command == "tx":
         cmd_tx(args, server)
+    elif args.command == "collect":
+        cmd_collect(args, server, data)
     elif args.command == "sign-message":
         cmd_sign_message(args, server, data)
     elif args.command == "verify-message":

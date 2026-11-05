@@ -90,6 +90,24 @@ function drawStatus(s) {
   }
 }
 
+function drawGameCheck(s) {
+  const table = $("game-check");
+  table.replaceChildren();
+  if (!s.game) return;
+  const rows = [["MINE_ESCROW holds", s.game.escrow_coins + " coins"],
+                ["Game owes players", s.game.owed_coins + " coins"],
+                ["Check", s.game.ok ? "OK" : "PROBLEM: escrow is short!"]];
+  for (const w of s.game.warnings) rows.push(["Warning", w]);
+  for (const pair of rows) {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.textContent = pair[0];
+    tr.appendChild(th);
+    cell(tr, pair[1], pair[1].indexOf("PROBLEM") === 0 || pair[0] === "Warning" ? "warn" : "");
+    table.appendChild(tr);
+  }
+}
+
 function drawParams(list) {
   const body = $("params");
   body.replaceChildren();
@@ -240,6 +258,13 @@ function drawPlayers(list) {
       act(function () { return api("POST", "players/" + p.alias + "/address", { address: addressBox.value }); },
           "Address saved.");
     }));
+    actions.appendChild(button("New password", function () {
+      if (!confirm("Give " + p.alias + " a new starting password? The old one stops working.")) return;
+      act(function () { return api("POST", "players/" + p.alias + "/password", {}); }, function (res) {
+        alert("New password for " + p.alias + " (shown once): " + res.password);
+        return "Password set.";
+      });
+    }));
     actions.appendChild(button("Rename", function () {
       const newAlias = prompt("New alias for " + p.alias + ":");
       if (!newAlias) return;
@@ -294,6 +319,7 @@ async function loadAll() {
     api("GET", "bans"), api("GET", "players"), api("GET", "snapshots"), api("GET", "log"),
   ]);
   drawStatus(results[0]);
+  drawGameCheck(results[0]);
   drawParams(results[1]);
   drawSchedules(results[2]);
   drawRigs(results[3]);
@@ -385,6 +411,19 @@ $("ad-btn").addEventListener("click", function () {
   act(function () {
     return api("POST", "airdrop", { to: $("ad-to").value, amount: $("ad-amount").value, memo: $("ad-memo").value });
   }, function (res) { return "Sent. tx " + res.txid.slice(0, 12); });
+});
+$("pw-new-btn").addEventListener("click", function () {
+  act(function () { return api("POST", "passwords", {}); }, function (res) {
+    const lines = ["alias      starting password (shown ONCE: print or copy it now)"];
+    for (const alias of Object.keys(res).sort()) lines.push(alias.padEnd(10) + " " + res[alias]);
+    $("pw-list").textContent = lines.length > 1 ? lines.join("\n") : "Every player already has a password.";
+    show("pw-list", true);
+    return "Done.";
+  });
+});
+$("rotate-btn").addEventListener("click", function () {
+  if (!confirm("Rotate the flag secret? EVERY flag on every rig stops counting.")) return;
+  act(function () { return api("POST", "flags/rotate", {}); }, "Flag secret rotated.");
 });
 $("snap-btn").addEventListener("click", function () {
   act(function () { return api("POST", "snapshot", { name: $("snap-name").value }); },

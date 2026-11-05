@@ -80,6 +80,7 @@ class Node:
         self.index = ChainIndex(the_chain)
         self.feed = LiveFeed()
         self.pool: Any = None   # the StratumServer, set by classcoind
+        self.game: Any = None   # the Game (game/economy.py), set by classcoind
         self.alias_to_address: dict[str, str] = {}
         self.load_aliases()
 
@@ -142,6 +143,11 @@ class Node:
             return
         summary = explorer.block_summary(self.chain, entry)
         summary["how"] = how
+        if self.game is not None:
+            try:
+                self.game.on_block(block, entry.height)
+            except Exception:
+                log.exception("game payout failed for block %d", entry.height)
         self.feed.publish("block", summary)
         self.announce_rule_changes(block)
         self.publish_dashboard()
@@ -277,6 +283,7 @@ class Node:
         if self.pool is None:
             return []
         recent = self._recent_blocks_by_rig(100)
+        holders = self.game.holders_view() if self.game is not None else {}
         live = self._live_status_by_rig()
         result = []
         for rig_id in sorted(self.pool.rigs):
@@ -298,6 +305,7 @@ class Node:
                 "blocks_recent": recent.get(rig_id, 0),
             }
             row.update(safe_status(status or {}))
+            row["holders"] = holders.get(rig_id, [])
             result.append(row)
         return result
 
@@ -333,6 +341,7 @@ class Node:
             "leaderboard": explorer.richest(self.chain, 10),
             "system_accounts": explorer.system_accounts(self.chain),
             "happening": self.happening_now(),
+            "feed": self.game.feed_view() if self.game is not None else [],
             "recent_changes": self.recent_rule_changes(),
         }
 

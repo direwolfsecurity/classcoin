@@ -29,6 +29,7 @@ import params
 import stratum
 import tx as txmod
 from chain import Block, Chain
+from game.players import hash_password, new_password
 from node import Node, SubmitError
 from tx import TxError
 
@@ -108,6 +109,7 @@ class Admin:
             "schedules_waiting": len(self.db.schedules(("waiting",))),
             "schedules_active": len(self.db.schedules(("active",))),
             "system_accounts": explorer.system_accounts(self.chain),
+            "game": self.node.game.escrow_check() if self.node.game else None,
         }
 
     # ---------- Live params (governance transactions) ----------
@@ -451,7 +453,9 @@ class Admin:
         old = self._find_player(alias)
         self.db.save_player({"alias": alias, "first_name": self._check_name(first),
                              "last_name": self._check_name(last), "address": address,
-                             "created_at": old["created_at"] if old else int(time.time())})
+                             "created_at": old["created_at"] if old else int(time.time()),
+                             "password_hash": old["password_hash"] if old else "",
+                             "crew_tag": old["crew_tag"] if old else ""})
         self.node.load_aliases()
 
     def import_roster(self, csv_text: str, who: Who) -> dict[str, int]:
@@ -488,8 +492,11 @@ class Admin:
         return {"added": added, "updated": updated}
 
     def remove_player(self, alias: str, who: Who) -> None:
-        if not self.db.delete_player(alias.strip().lower()):
+        alias = alias.strip().lower()
+        if not self.db.delete_player(alias):
             raise AdminError(f"no player {alias}")
+        if self.node.game is not None:
+            self.node.game.store.remove_player_flags(alias)
         self.node.load_aliases()
         self._log(who, "player remove", {"alias": alias})
 
@@ -512,6 +519,32 @@ class Admin:
             raise AdminError(f"no player {alias}")
         self._save_player(player["alias"], player["first_name"], player["last_name"], address)
         self._log(who, "player address", {"alias": player["alias"], "address": address})
+
+    def set_password(self, alias: str, who: Who) -> str:
+        """Give a player a new starting password. Returns it (shown once)."""
+        player = self._find_player(alias.strip().lower())
+        if player is None:
+            raise AdminError(f"no player {alias}")
+        password = new_password()
+        player["password_hash"] = hash_password(password)
+        self.db.save_player(player)
+        self._log(who, "player password", {"alias": player["alias"]})
+        return password
+
+    def passwords_for_new_players(self, who: Who) -> dict[str, str]:
+        """Starting passwords for every player who has none yet (to print and hand out)."""
+        result = {}
+        for player in self.db.all_players():
+            if player["password_hash"] == "":
+                result[player["alias"]] = self.set_password(player["alias"], who)
+        return result
+
+    def rotate_flag_secret(self, who: Who) -> None:
+        """Every flag file on every rig stops working. Players copy their new token."""
+        if self.node.game is None:
+            raise AdminError("the game is not running")
+        self.node.game.tokens.rotate()
+        self._log(who, "rotate flag secret")
 
     # ---------- Moving coins from CENTRAL_BANK ----------
 
@@ -609,6 +642,8 @@ class Admin:
         dbmod.wipe_for_reset(self.db)
         fresh = dbmod.start_chain(self.db, new_genesis(self.keys, self.genesis_difficulty))
         self._switch_to(fresh)
+        if self.node.game is not None:
+            self.node.game.after_reset()
         self._log(who, "RESET", {"old_chain": old_id, "new_chain": fresh.chain_id,
                                  "snapshot_before": before})
         return fresh.chain_id

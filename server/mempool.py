@@ -76,6 +76,11 @@ class Mempool:
         self._follow_tip()
         return self.ledger_after.next_nonce(address)
 
+    def balance_after(self, address: str) -> int:
+        """Coins this address will have after every waiting tx (what it can spend now)."""
+        self._follow_tip()
+        return self.ledger_after.balance(address)
+
     def __len__(self) -> int:
         self._follow_tip()
         return len(self.entries)

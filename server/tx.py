@@ -101,6 +101,13 @@ def address_from_pubkey(pubkey_hex: str) -> str:
     return "cc" + digest[:40]
 
 
+def address_from_pubkey_or_none(pubkey_hex: str) -> str | None:
+    """Like address_from_pubkey, but None for a broken key instead of an error."""
+    if not isinstance(pubkey_hex, str) or not is_hex(pubkey_hex, 64):
+        return None
+    return address_from_pubkey(pubkey_hex)
+
+
 def is_address(text: str) -> bool:
     """True if text looks like a ClassCoin address."""
     return text.startswith("cc") and is_hex(text[2:], 40)
@@ -214,7 +221,8 @@ def tx_from_dict(data: Any) -> Transaction:
 
 TX_DOMAIN = b"classcoin:"                        # + chain_id + ":" + tx JSON
 MESSAGE_DOMAIN = b"ClassCoin Signed Message\n"   # + chain_id + "\n" + message
-SIGN_DOMAINS = (TX_DOMAIN, MESSAGE_DOMAIN)
+GAME_DOMAIN = b"ClassCoin Game Request\n"        # + chain_id + "\n" + request JSON
+SIGN_DOMAINS = (TX_DOMAIN, MESSAGE_DOMAIN, GAME_DOMAIN)
 
 MESSAGE_MAX = 1024   # longest message you may sign (characters)
 
@@ -280,6 +288,29 @@ def message_signing_bytes(message: str, chain_id: str) -> bytes:
     if len(message) > MESSAGE_MAX:
         raise TxError(f"message is longer than {MESSAGE_MAX} characters")
     return MESSAGE_DOMAIN + _chain_id_bytes(chain_id) + b"\n" + message.encode("utf-8")
+
+
+def game_request_bytes(request: dict, chain_id: str) -> bytes:
+    """What gets signed for a game request (like Collect).
+
+    Its own prefix: a game request can never be a transaction or a message.
+    The request is canonical JSON (sorted keys, no spaces), like a tx.
+    """
+    text = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return GAME_DOMAIN + _chain_id_bytes(chain_id) + b"\n" + text.encode("ascii")
+
+
+def sign_game_request(key: Ed25519PrivateKey, request: dict, chain_id: str) -> str:
+    return key.sign(game_request_bytes(request, chain_id)).hex()
+
+
+def verify_game_request(pubkey: str, request: dict, sig: str, chain_id: str) -> bool:
+    """True if pubkey signed this request on this chain. Never raises."""
+    try:
+        signed_bytes = game_request_bytes(request, chain_id)
+    except (TxError, TypeError, ValueError):
+        return False
+    return _ed25519_ok(pubkey, signed_bytes, sig)
 
 
 def sign_message(key: Ed25519PrivateKey, message: str, chain_id: str) -> str:

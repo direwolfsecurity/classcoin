@@ -10,6 +10,7 @@ const ClassCoin = (function () {
   const COIN = 100000000n;               // base units in one coin (a BigInt)
   const TX_DOMAIN = "classcoin:";        // same as tx.py TX_DOMAIN
   const MESSAGE_DOMAIN = "ClassCoin Signed Message\n";
+  const GAME_DOMAIN = "ClassCoin Game Request\n";   // same as tx.py GAME_DOMAIN
   // A raw 32-byte Ed25519 private key becomes PKCS#8 by adding this header.
   const PKCS8_HEADER = "302e020100300506032b657004220420";
 
@@ -145,6 +146,17 @@ const ClassCoin = (function () {
     return signBytes(wallet.key, utf8(MESSAGE_DOMAIN + chainId + "\n" + message));
   }
 
+  // A game request like Collect: {"action":..., "address":..., "time":...} in sorted order.
+  function gameRequestJson(request) {
+    return '{"action":' + jsonString(request.action) + ',"address":' +
+      jsonString(request.address) + ',"time":' + jsonInt(request.time) + "}";
+  }
+
+  // Sign a game request. Its own prefix: never a transaction, never a message.
+  async function signGameRequest(wallet, request, chainId) {
+    return signBytes(wallet.key, utf8(GAME_DOMAIN + chainId + "\n" + gameRequestJson(request)));
+  }
+
   // ---------- Coins (BigInt, never floats) ----------
 
   function parseCoins(text) {
@@ -168,6 +180,7 @@ const ClassCoin = (function () {
 
   return {
     COIN, supported, hasEd25519, newSeed, loadSeed, addressOf, isAddress,
-    canonical, txBody, txid, makeTransfer, signMessage, parseCoins, formatCoins,
+    canonical, txBody, txid, makeTransfer, signMessage, signGameRequest, gameRequestJson,
+    parseCoins, formatCoins,
   };
 })();

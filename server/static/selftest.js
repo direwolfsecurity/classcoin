@@ -51,6 +51,9 @@ async function run() {
   for (let i = 0; i < v.txs.length; i++) await checkTx(wallet, v.txs[i], i + 1, v.chain_id);
   same("signed message", await ClassCoin.signMessage(wallet, v.message, v.chain_id),
        v.message_signature);
+  same("game request JSON", ClassCoin.gameRequestJson(v.game_request), v.game_request_json);
+  same("signed game request (Collect)",
+       await ClassCoin.signGameRequest(wallet, v.game_request, v.chain_id), v.game_signature);
   for (const pair of v.coins) {
     same("parse coins " + pair[0], ClassCoin.parseCoins(pair[0]).toString(), String(pair[1]));
     same("format coins " + pair[1], ClassCoin.formatCoins(BigInt(pair[1])), pair[0]);

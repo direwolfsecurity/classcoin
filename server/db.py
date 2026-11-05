@@ -83,6 +83,33 @@ CREATE TABLE IF NOT EXISTS hall_of_fame (
 );
 
 -- ---- Wiped by a reset. ----
+-- Game tables. Coin BALANCES never live here (they are on the chain).
+-- A collector is an IOU: coins the game owes a player, held in MINE_ESCROW.
+CREATE TABLE IF NOT EXISTS player_state (
+    alias           TEXT PRIMARY KEY,
+    collector       INTEGER NOT NULL DEFAULT 0,  -- base units owed, waiting to be collected
+    vault_level     INTEGER NOT NULL DEFAULT 1,
+    last_collect_at INTEGER NOT NULL DEFAULT 0,
+    shield_until    INTEGER NOT NULL DEFAULT 0,
+    joined_at       INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rig_flags (
+    rig_id  TEXT NOT NULL,
+    alias   TEXT NOT NULL,
+    since   INTEGER NOT NULL,       -- when the SERVER first saw this flag (file times are ignored)
+    PRIMARY KEY (rig_id, alias)
+);
+CREATE TABLE IF NOT EXISTS game_events (
+    id      INTEGER PRIMARY KEY,
+    at      INTEGER NOT NULL,
+    kind    TEXT NOT NULL,          -- takeover, flag, payout, collect, unclaimed, ...
+    rig_id  TEXT NOT NULL DEFAULT '',
+    alias   TEXT NOT NULL DEFAULT '',
+    other   TEXT NOT NULL DEFAULT '',
+    amount  INTEGER NOT NULL DEFAULT 0,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS game_events_kind ON game_events (kind, id);
 CREATE TABLE IF NOT EXISTS scheduled_changes (
     id         INTEGER PRIMARY KEY,
     note       TEXT NOT NULL DEFAULT '',   -- like "GOLD RUSH"
@@ -97,7 +124,16 @@ CREATE TABLE IF NOT EXISTS scheduled_changes (
 """
 
 # Tables a reset empties. Everything else (rigs, players, log, hall of fame) stays.
-RESET_TABLES = ("blocks", "rig_reports", "scheduled_changes")
+RESET_TABLES = ("blocks", "rig_reports", "scheduled_changes", "player_state", "rig_flags",
+                "game_events")
+# Meta keys a reset forgets (game counters that belong to one chain).
+RESET_META = ("chain_id", "game_owed_to_bank", "game_last_height")
+
+# Columns added after a table was first made. Old databases get them on start.
+ADDED_COLUMNS = (
+    ("players", "password_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("players", "crew_tag", "TEXT NOT NULL DEFAULT ''"),
+)
 
 
 class Database:
@@ -111,7 +147,16 @@ class Database:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
+        self._add_new_columns()
         self.conn.commit()
+
+    def _add_new_columns(self) -> None:
+        """Bring an older database up to date (adds missing columns)."""
+        for table, column, kind in ADDED_COLUMNS:
+            rows = self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            names = [row[1] for row in rows]
+            if column not in names:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def close(self) -> None:
         self.conn.close()
@@ -224,7 +269,8 @@ class Database:
 
     # ---------- players (the roster) ----------
 
-    PLAYER_FIELDS = ("alias", "first_name", "last_name", "address", "created_at")
+    PLAYER_FIELDS = ("alias", "first_name", "last_name", "address", "created_at",
+                     "password_hash", "crew_tag")
 
     def all_players(self) -> list[dict]:
         rows = self.conn.execute(
@@ -240,7 +286,7 @@ class Database:
             values.append(player[name])
         self.conn.execute(
             f"INSERT OR REPLACE INTO players ({', '.join(self.PLAYER_FIELDS)}) "
-            "VALUES (?, ?, ?, ?, ?)", values)
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", values)
         self.conn.commit()
 
     def delete_player(self, alias: str) -> bool:
@@ -323,7 +369,8 @@ def wipe_for_reset(db: Database) -> None:
     """Delete chain and game data. Rigs, players, the log and the Hall of Fame stay."""
     for table in RESET_TABLES:
         db.conn.execute(f"DELETE FROM {table}")   # table names come from our own list
-    db.conn.execute("DELETE FROM meta WHERE key = 'chain_id'")
+    for key in RESET_META:
+        db.conn.execute("DELETE FROM meta WHERE key = ?", (key,))
     db.conn.commit()
 
 

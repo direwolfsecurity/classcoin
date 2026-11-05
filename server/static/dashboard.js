@@ -99,6 +99,15 @@ function drawRig(r) {
   if (r.paused_by_server && reasons.indexOf("server") < 0) reasons.push("server");
   if (r.online && reasons.length > 0) box.appendChild(el("div", "line warn", "Paused: " + reasons.join(", ")));
   box.appendChild(el("div", "line", "Blocks (last 100): " + r.blocks_recent));
+  const flags = el("div", "flags");
+  if (r.holders.length === 0) flags.appendChild(el("div", "line muted", "No flags: the house wins"));
+  for (const h of r.holders) {
+    const line = el("div", h.counted ? "holder" : "holder muted");
+    line.appendChild(link("/player/" + encodeURIComponent(h.alias), h.alias));
+    line.appendChild(document.createTextNode(" " + h.minutes + " min" + (h.counted ? "" : " (waiting)")));
+    flags.appendChild(line);
+  }
+  box.appendChild(flags);
   return box;
 }
 
@@ -150,8 +159,24 @@ function drawHappening(data) {
   document.getElementById("recent-title").classList.toggle("hidden", data.recent_changes.length === 0);
 }
 
+function drawFeed(items) {
+  const list = document.getElementById("feed");
+  list.replaceChildren();
+  for (const e of items) {
+    let text;
+    if (e.kind === "takeover") text = e.alias + " knocked " + e.other + " off " + e.rig_id;
+    else if (e.kind === "flag_lost") text = e.other + " lost their flag on " + e.rig_id;
+    else text = e.alias + " planted a flag on " + e.rig_id;
+    const item = el("li", e.kind === "takeover" ? "event" : "", text);
+    item.appendChild(el("span", "muted", "  " + ago(e.at)));
+    list.appendChild(item);
+  }
+  if (items.length === 0) list.appendChild(el("li", "muted", "Quiet so far."));
+}
+
 function drawAll(data) {
   drawStats(data);
+  drawFeed(data.feed);
   drawHappening(data);
   drawBlocks(data.blocks);
   drawRigs(data.rigs);

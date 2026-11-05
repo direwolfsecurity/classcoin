@@ -100,9 +100,10 @@ classcoin/
     explorer.py        # tx/address index (follows reorgs) + JSON views
     stratum.py         # stratum-lite server, jobs, shares, vardiff, rig.flags
     game/
-      players.py       # accounts, aliases, flag tokens
-      rigs.py          # rig registry, flag tracking, payout splits
-      economy.py       # collectors, vaults, upgrades, coin sinks
+      store.py         # game tables (player_state, rig_flags, game_events)
+      players.py       # passwords, flag tokens, wallet links, signed game requests
+      rigs.py          # flag changes and payout split math (pure functions)
+      economy.py       # Game: judge flags, pay rig blocks, collectors, collect
       shop.py          # in-game shop (game items only), purchases
       combat.py        # shields, raid caps, takeover events
       bounties.py      # instructor + player bounties
@@ -113,6 +114,7 @@ classcoin/
     certs.py           # classroom CA + server/client certs (no internet)
     admin.py           # admin actions (params, schedules, rigs, players, reset...)
     adminweb.py        # /admin site + /admin/api (allowlist, HTTPS, token)
+    playerweb.py       # /login, /player/{alias}, link wallet, /api/game/collect
     mqtt.py            # optional event publisher
     templates/  static/
   miner/
@@ -358,6 +360,35 @@ invalidates every flag at once.
   controls what its miner reports. A compromised host can lie. Defenders can
   respond with file integrity checks, hardening, and monitoring.
 
+### How payouts work (built in Phase 6a)
+- Only blocks whose coinbase pays `MINE_ESCROW` (rig blocks) are game money.
+  Each is paid once (`game_last_height`).
+- **Baseline comes out of the rig block's reward first** (every player gets
+  `baseline_income_per_block`, scaled down if the reward can't cover it),
+  then the rest is split among the rig's counted flag holders.
+- Blackout rig, unknown rig, or no counted holders: the rest goes to
+  `CENTRAL_BANK`. Collector overflow too. Owed coins are swept
+  `MINE_ESCROW -> CENTRAL_BANK` as one real transfer per block.
+- Payout % under 100 keeps the difference for the bank; over 100 pays the
+  bonus `CENTRAL_BANK -> MINE_ESCROW` first (skipped + admin warning if the
+  bank can't cover it).
+- **Promise:** `MINE_ESCROW` always holds at least the sum of collectors
+  (+ owed sweep). The admin page shows this check.
+- **Collect is a signed game request**, its own signing domain
+  `"ClassCoin Game Request\n" + chain_id + "\n" + canonical JSON`
+  `{"action":"collect","address":...,"time":...}`: 5-minute window, each
+  signature usable once, address must be the player's linked address.
+  No password needed: the key is the proof. The password protects the
+  player page (flag token, linking).
+- Players link a wallet by signing a one-time `classcoin-link:<alias>:<random>`
+  message on their page (or admin sets the address).
+- Starting passwords: `coinctl player passwords` (or the admin page) makes
+  readable ones, shown once, for the instructor to hand out. Login over
+  plain HTTP is allowed on purpose (sniffing lab); the page warns and
+  points to HTTPS. LAB TOGGLE `limit_player_logins` (default true).
+- Reset rotates the flag secret (old flag files die) and wipes game tables;
+  accounts (roster + passwords) stay.
+
 ### Collector → Vault (the gold mine loop)
 - Collector = pending coin owed to a player, held in `MINE_ESCROW`.
   It has a cap (live param). Production beyond the cap is lost and goes to
@@ -376,7 +407,11 @@ invalidates every flag at once.
 - **Baseline income**: every player's collector gets a small amount per
   block regardless of rigs (live param), so nobody gets wiped out and quits.
 
-### In-game shop
+### In-game shop (MOVED OUT: a separate service, decided 2026-11-05)
+The instructor decided the shop will be its own entity, like Rosenbank,
+talking to ClassCoin through the Node API. The text below is kept as the
+design for that service. Do not build it inside classcoind.
+
 - Purchases are on-chain transfers to `CENTRAL_BANK` with the item id in `memo`.
   The game grants the item when the tx is confirmed.
 - Upgrade costs are **burned** (coin sink). Other purchases go to `CENTRAL_BANK`.
@@ -593,8 +628,9 @@ Fire-and-forget; the node must never stall if the broker is down.
 3. Dashboard + explorer with SSE. Node API (8332) + message signing.
 4. Wallet CLI + browser wallet + transfers + mempool.
 5. `coinctl` + admin site (live params, reset, players, rigs).
-6. Game layer: flags + KotH splits → collectors/vaults → shop →
-   shields/raid cap → bounties → achievements → events → seasons.
+6. Game layer: flags + KotH splits → collectors/vaults (6a, done) →
+   skins → shields/raid cap → bounties → achievements → events → seasons.
+   The shop is NOT part of this repo any more (see "In-game shop").
 7. MQTT events.
 7b. Onboard city rigs ONE AT A TIME: install as `city`, watch its temp and
     its real job for a full class day before adding the next one.

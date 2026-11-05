@@ -209,6 +209,9 @@ async def search(request: Request, q: str = "") -> Response:
             return RedirectResponse(f"/tx/{text}", status_code=303)
     if txmod.is_address(text):
         return RedirectResponse(f"/address/{text}", status_code=303)
+    game = getattr(request.app.state, "game", None)
+    if game is not None and text in game.roster():
+        return RedirectResponse(f"/player/{text}", status_code=303)
     return not_found(request, f"anything called {q[:100]}")
 
 
@@ -353,6 +356,8 @@ def wallet_selftest_vectors() -> dict[str, Any]:
         txs.append({"tx": signed.to_dict(), "amount_text": str(amount), "fee_text": str(t.fee),
                     "canonical": t.canonical_bytes().decode("ascii"), "txid": t.txid()})
     message = "rosenbank-link:1234567890:9f3a\nline two ☃"
+    game_request = {"action": "collect", "address": txmod.address_from_pubkey(pub),
+                    "time": 1793900000}
     return {
         "seed": seed,
         "pubkey": pub,
@@ -361,6 +366,9 @@ def wallet_selftest_vectors() -> dict[str, Any]:
         "txs": txs,
         "message": message,
         "message_signature": txmod.sign_message(key, message, chain_id),
+        "game_request": game_request,
+        "game_request_json": json.dumps(game_request, sort_keys=True, separators=(",", ":")),
+        "game_signature": txmod.sign_game_request(key, game_request, chain_id),
         "coins": [["0", 0], ["1.5", 150_000_000], ["0.00000001", 1], ["12345", 12345 * txmod.COIN]],
     }
 

@@ -21,6 +21,12 @@
   </section>
 
   <section class="panel">
+    <h2>Game money check</h2>
+    <p class="muted">MINE_ESCROW must hold at least what the game owes players (their collectors).</p>
+    <table class="facts" id="game-check"></table>
+  </section>
+
+  <section class="panel">
     <h2>Live parameters</h2>
     <p class="muted">A change is a governance transaction signed by the admin key. It starts with
     the block AFTER the one that holds it. Coins are typed as coins (like 100 or 0.5),
@@ -72,6 +78,8 @@
     <p class="warn">Real names are shown ONLY here. Public pages and the projector show aliases only.</p>
     <p>Import roster CSV (header: first,last,alias): <input id="roster-file" type="file" accept=".csv,text/csv">
       <button id="roster-btn">Import</button></p>
+    <p><button id="pw-new-btn">Make starting passwords for players without one</button></p>
+    <pre id="pw-list" class="mono hidden"></pre>
     <p>Add: <input id="pl-alias" placeholder="alias" maxlength="20"> <input id="pl-first" placeholder="first" maxlength="40">
       <input id="pl-last" placeholder="last" maxlength="40"> <input id="pl-address" placeholder="address (optional)" maxlength="42" class="mono">
       <button id="pl-add">Add player</button></p>
@@ -93,6 +101,8 @@
     <h2>Danger zone</h2>
     <p>Snapshot: <input id="snap-name" placeholder="name (optional)" maxlength="40"> <button id="snap-btn">Take snapshot</button></p>
     <table class="list"><tbody id="snapshots"></tbody></table>
+    <p><button id="rotate-btn">Rotate the flag secret</button>
+      <span class="muted">Every flag file on every rig stops working. Players copy their new token.</span></p>
     <p class="warn">RESET wipes every coin and block and starts a new chain. Rigs, players and the
       Hall of Fame stay. A snapshot is taken first.</p>
     <p>Type RESET: <input id="reset-word" maxlength="5"> <button id="reset-btn">Reset everything</button></p>

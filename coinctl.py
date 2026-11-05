@@ -16,6 +16,8 @@ in the classcoin group to read the admin token.
   coinctl ban IP [--reason TEXT] | unban IP | bans
   coinctl player list | add ALIAS FIRST LAST [--address A] | import roster.csv
   coinctl player remove ALIAS | alias OLD NEW | address ALIAS ADDRESS
+  coinctl player password ALIAS | passwords     (passwords = everyone without one)
+  coinctl flags rotate                          (every flag file stops working)
   coinctl airdrop TO AMOUNT [--memo TEXT]      (from CENTRAL_BANK, TO = address or alias)
   coinctl snapshot [NAME] | snapshots | restore NAME
   coinctl reset                                (asks you to type RESET)
@@ -272,8 +274,24 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
     elif action == "address":
         api.post(f"players/{items[0]}/address", {"address": items[1]})
         print("Address saved.")
+    elif action == "password":
+        result = api.post(f"players/{items[0]}/password")
+        print(f"New password for {items[0]} (shown once): {result['password']}")
+    elif action == "passwords":
+        result = api.post("passwords")
+        if not result:
+            print("Every player already has a password.")
+        table([[alias, password] for alias, password in sorted(result.items())],
+              ["alias", "starting password (shown once)"])
     else:
-        raise CtlError("player list | add | import | remove | alias | address")
+        raise CtlError("player list | add | import | remove | alias | address | password | passwords")
+
+
+def cmd_flags(api: AdminApi, args: argparse.Namespace) -> None:
+    if args.action != "rotate":
+        raise CtlError("flags rotate")
+    api.post("flags/rotate")
+    print("Flag secret rotated. Every flag file stopped working; players copy their new token.")
 
 
 def cmd_airdrop(api: AdminApi, args: argparse.Namespace) -> None:
@@ -343,6 +361,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     player.add_argument("action")
     player.add_argument("items", nargs="*")
     player.add_argument("--address", default="")
+    flags = sub.add_parser("flags")
+    flags.add_argument("action")
     airdrop = sub.add_parser("airdrop")
     airdrop.add_argument("to")
     airdrop.add_argument("amount")
@@ -364,7 +384,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 COMMANDS = {
     "status": cmd_status, "param": cmd_param, "pause": cmd_pause, "resume": cmd_pause,
     "rig": cmd_rig, "kick": cmd_kick, "ban": cmd_ban, "unban": cmd_ban, "bans": cmd_ban,
-    "player": cmd_player, "airdrop": cmd_airdrop, "snapshot": cmd_snapshot,
+    "player": cmd_player, "flags": cmd_flags, "airdrop": cmd_airdrop, "snapshot": cmd_snapshot,
     "snapshots": cmd_snapshot, "restore": cmd_snapshot, "reset": cmd_reset, "log": cmd_log,
     "event": later, "achievement": later, "season-end": later, "freeze": later,
 }

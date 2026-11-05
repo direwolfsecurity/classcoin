@@ -104,6 +104,9 @@ def _define() -> dict[str, Param]:
         Param("require_rig_key", BOOL, True,
               "LAB: if false, anyone can log in as any rig.",
               "lab"),
+        Param("limit_player_logins", BOOL, True,
+              "LAB: if false, anyone can guess player passwords as fast as they like.",
+              "lab"),
         # ---- Game ----
         Param("max_flags_per_rig", INT, 4,
               "Most flags that earn coins on one rig.",

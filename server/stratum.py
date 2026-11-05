@@ -263,6 +263,8 @@ class StratumServer:
         self.server: asyncio.AbstractServer | None = None
         # Whole-network pause. A server setting, never stored on-chain.
         self.network_paused = False
+        # The game's flag judge: called as on_flags(rig_id, flags). None = no game.
+        self.on_flags: Callable[[str, list], None] | None = None
         # IPs the instructor banned from the pool (ip -> reason).
         self.banned_ips: dict[str, str] = {}
         # Where block templates get their txs (the mempool). None = coinbase only.
@@ -658,7 +660,7 @@ class StratumServer:
     # ---------- rig.flags and rig.status ----------
 
     def _rig_flags(self, session: Session, msg_params: list) -> bool:
-        """Save the latest flag list. The game (Phase 6) will judge the flags."""
+        """Save the latest flag list and hand it to the game, which judges it."""
         if session.rig is None:
             raise StratumError(ERR_UNAUTHORIZED, "only rigs report flags")
         if len(msg_params) < 1 or not isinstance(msg_params[0], list):
@@ -674,6 +676,8 @@ class StratumServer:
             flags.append({"name": name[:FLAG_NAME_MAX], "token": token[:FLAG_TOKEN_MAX]})
         session.flags = flags
         self.db.save_rig_flags(session.rig.rig_id, flags)
+        if self.on_flags is not None:
+            self.on_flags(session.rig.rig_id, flags)   # the game judges them
         return True
 
     def _rig_status(self, session: Session, msg_params: list) -> bool:

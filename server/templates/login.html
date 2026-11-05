@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Log in - {{ coin_name }}{% endblock %}
+{% block content %}
+<h1>Player log in</h1>
+{% if not secure %}
+<p class="warn">You are on plain HTTP. Anyone on the network can read your password as you send it.
+Safer: use the HTTPS site (port 8443).</p>
+{% endif %}
+<section class="panel">
+  <table class="facts">
+    <tr><th>Alias</th><td><input id="alias" maxlength="20" autocomplete="username"></td></tr>
+    <tr><th>Password</th><td><input id="password" type="password" maxlength="128" autocomplete="current-password"></td></tr>
+  </table>
+  <p><button id="login-btn">Log in</button></p>
+  <p id="msg" class="warn"></p>
+  <p class="muted">Your instructor gives you your alias and starting password. Change it after you log in.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/login.js"></script>{% endblock %}
