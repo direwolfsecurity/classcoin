@@ -269,8 +269,29 @@ its own user at the lowest priority, and pauses when the Pi gets hot.
 If the Pi has a small LCD (for example one set up with
 [goodtft's LCD-show](https://github.com/goodtft/LCD-show)), the install finds
 it and shows the mining status there: rig name, speed, blocks, shares,
-temperature, who holds the rig, and the Pi's IP address. Set up the LCD
-first, then run the join line. A normal HDMI monitor is left alone.
+temperature, who holds the rig, and the Pi's IP address. A normal HDMI
+monitor is left alone.
+
+**Before the Pi is a rig**, install the LCD's driver, then run this once on
+the Pi (any of your servers will do):
+
+```
+curl -fsS http://SERVER:8080/pi | sudo bash
+```
+
+From then on the Pi starts with the status screen: its IP address and
+"NOT SET UP YET". Now you know where to connect to run the join line. It
+holds no secrets, so you can also do this on an SD card image and copy it.
+
+| The screen says | Do this |
+|---|---|
+| NO NETWORK | Plug in the cable, check DHCP or the static address |
+| NOT SET UP YET | Run a join line on the Pi |
+| CONNECTING | Wait a few seconds |
+| SERVER NOT FOUND | The name has no address: check DNS |
+| NO ANSWER | The server is off, or something blocks port 3333 |
+| RIG KEY REFUSED | Run a new join line |
+| MINER STOPPED | `sudo systemctl restart classcoin-miner` |
 
 The desktop is turned off, so the miner gets that CPU and memory. SSH works
 as before. To choose, put `SCREEN=` in the join line:

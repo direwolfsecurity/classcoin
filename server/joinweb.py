@@ -5,6 +5,12 @@
 GET /join/CODE is a small script. It downloads the miner from this server,
 trades the one-time code for the rig's key, and runs install.sh. The code
 is used up only at that last step, so a failed download can be tried again.
+
+A fresh Pi with a small screen can be prepared first, with no code:
+
+  curl -fsS http://SERVER:8080/pi | sudo bash
+
+It then starts with a status screen: its address, and "not set up yet".
 """
 from __future__ import annotations
 
@@ -43,6 +49,25 @@ main() {
 main
 """
 
+PREPARE_SCRIPT = """#!/usr/bin/env bash
+# Show a status screen on this Raspberry Pi, before it is a rig.
+set -euo pipefail
+main() {
+  local site="http://@SITE@"
+  if [[ $EUID -ne 0 ]]; then
+    echo "Run it with sudo:  curl -fsS $site/pi | sudo bash"; exit 1
+  fi
+  local folder
+  folder="$(mktemp -d)"
+  trap "rm -rf '$folder'" EXIT
+  for file in install.sh screen.py classcoin-screen.service; do
+    curl -fsS -o "$folder/$file" "$site/$file"
+  done
+  SCREEN_ONLY=1 POOL="@POOL@" bash "$folder/install.sh" </dev/null
+}
+main
+"""
+
 
 def codes_of(request: Request) -> JoinCodes:
     return request.app.state.join_codes
@@ -61,18 +86,41 @@ def refused(request: Request) -> Response:
                              status_code=404)
 
 
+def safe_host(request: Request) -> re.Match | None:
+    """The address the Pi used to reach us, if it is safe to put in a script."""
+    return HOST_PATTERN.match(request.headers.get("host", ""))
+
+
+def pool_address(request: Request, host: re.Match) -> str:
+    return f"{host.group(1)}:{request.app.state.node.pool.port()}"
+
+
+def strange_host() -> Response:
+    return JSONResponse({"error": "strange Host header"}, status_code=400)
+
+
+@router.get("/pi")
+async def prepare_script(request: Request) -> Response:
+    """No secrets here, so anyone may read it."""
+    host = safe_host(request)
+    if host is None:
+        return strange_host()
+    script = PREPARE_SCRIPT.replace("@SITE@", host.group(0))
+    return PlainTextResponse(script.replace("@POOL@", pool_address(request, host)))
+
+
 @router.get("/join/{code}")
 async def join_script(request: Request, code: str) -> Response:
     found = codes_of(request).look(code)
     if found is None:
         return refused(request)
-    host = HOST_PATTERN.match(request.headers.get("host", ""))
+    host = safe_host(request)
     if host is None:
-        return JSONResponse({"error": "strange Host header"}, status_code=400)
+        return strange_host()
     script = SCRIPT
     for name, value in {"SITE": host.group(0), "CODE": code, "RIG": found["rig_id"],
                         "CLASS": found["rig_class"], "FILES": " ".join(PI_FILES),
-                        "POOL": f"{host.group(1)}:{request.app.state.node.pool.port()}"}.items():
+                        "POOL": pool_address(request, host)}.items():
         script = script.replace(f"@{name}@", value)
     return PlainTextResponse(script)
 

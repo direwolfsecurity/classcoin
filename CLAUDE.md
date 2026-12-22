@@ -313,6 +313,8 @@ from real Stratum in `docs/protocol.md`.
   words and colors come from the server's `/api/skin`. `install.sh` turns it
   on when it finds an LCD, and turns the desktop off. `SCREEN=off` undoes
   that. A `city` rig's screen is never taken without `SCREEN=on`.
+  `/pi` is a script that sets up only the screen on a Pi that is not a rig
+  yet (address + "NOT SET UP YET"). `problem()` picks the message.
 
 ## Game layer
 

@@ -264,6 +264,7 @@ class Miner:
         self.temp_resume_c = 68
         self.temp_c = None
         # Jobs and shares.
+        self.link = "connecting"    # for the small screen: connecting, ok, no_name, no_answer, refused
         self.sock = None
         self.buffer = b""
         self.jobs = {}          # job_id -> (prefix, block_target)
@@ -355,6 +356,7 @@ class Miner:
 
     def connect(self) -> None:
         say(f"Connecting to {self.host}:{self.port} ...")
+        self.write_status_file()    # connecting can take a while: tell the screen first
         self.sock = socket.create_connection((self.host, self.port), timeout=10)
         self.sock.settimeout(0.2)
         self.buffer = b""
@@ -418,6 +420,7 @@ class Miner:
             if message.get("result") is not True:
                 raise LoginRefused(error_text(error))
             say(f"Logged in as {self.username}.")
+            self.link = "ok"
             self.pause("offline", False)
             self.last_report = 0.0  # send flags and status right away
         elif msg_id in self.pending:
@@ -553,6 +556,8 @@ class Miner:
         status = {
             "time": time.time(),
             "rig": self.rig,
+            "server": f"{self.host}:{self.port}",
+            "link": self.link,
             "khs": round(self.speed_hs / 1000.0, 1),
             "shares_ok": self.shares_ok,
             "shares_bad": self.shares_bad,
@@ -610,9 +615,14 @@ class Miner:
                 self.session()
             except LoginRefused as err:
                 say(f"Login refused: {err}. Check --rig and --key.")
+                self.link = "refused"
                 backoff = MAX_BACKOFF_SECONDS
+            except socket.gaierror as err:
+                say(f"Nobody knows the name {self.host}: {err}")
+                self.link = "no_name"
             except (OSError, ConnectionError) as err:
                 say(f"Connection problem: {err}")
+                self.link = "no_answer"
             self.disconnect()
             if time.monotonic() - started > 60:
                 backoff = 1   # we were connected for a while, so retry fast

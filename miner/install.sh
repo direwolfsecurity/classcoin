@@ -13,6 +13,8 @@
 #   SCREEN=auto   use a screen if there is one (default; never on a city rig)
 #   SCREEN=on     use it on a city rig too
 #   SCREEN=off    do not use it, and give the desktop back
+# SCREEN_ONLY=1 sets up just the screen, on a Pi that is not a rig yet. It
+# shows the Pi's address until somebody runs a join line.
 #
 # Safe to run again (for example, to change the key or update miner.py).
 set -euo pipefail
@@ -27,13 +29,84 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if [[ $EUID -ne 0 ]]; then
   echo "Run with sudo: sudo bash $0"; exit 1
 fi
-for f in miner.py classcoin-miner.service; do
+NEEDED="miner.py classcoin-miner.service"
+if [[ "${SCREEN_ONLY:-}" == 1 ]]; then NEEDED="screen.py classcoin-screen.service"; fi
+for f in $NEEDED; do
   if [[ ! -f "$HERE/$f" ]]; then
     echo "Missing $HERE/$f. Put it next to install.sh."; exit 1
   fi
 done
 if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
   echo "This Pi needs Python 3.9 or newer."; exit 1
+fi
+
+SCREEN="${SCREEN:-auto}"
+if [[ "$SCREEN" != "auto" && "$SCREEN" != "on" && "$SCREEN" != "off" ]]; then
+  echo "SCREEN must be auto, on or off."; exit 1
+fi
+
+# ---- Small screen (kiosk mode) ----
+# What the Pi did before we took the screen, so SCREEN=off can put it back.
+BEFORE=/etc/classcoin/before-screen
+
+screen_on() {
+  local kind="$1"
+  if [[ ! -f "$BEFORE" ]]; then
+    { systemctl get-default
+      systemctl is-enabled getty@tty1.service 2>/dev/null || true; } > "$BEFORE"
+  fi
+  install -o root -g root -m 0644 "$HERE/screen.py" "$APP_DIR/screen.py"
+  install -o root -g root -m 0644 "$HERE/classcoin-screen.service" /etc/systemd/system/
+  printf 'SCREEN_KIND=%s\nPOOL=%s\n' "$kind" "$POOL" > /etc/classcoin/screen.env
+  systemctl daemon-reload
+  # Start without the desktop from now on. The miner gets that CPU and memory.
+  systemctl set-default multi-user.target >/dev/null 2>&1
+  systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+  systemctl enable classcoin-screen >/dev/null 2>&1
+}
+
+find_screen() {
+  if [[ -f "$HERE/screen.py" && -f "$HERE/classcoin-screen.service" && "$SCREEN" != "off" ]]; then
+    python3 "$HERE/screen.py" --find || true
+  fi
+}
+
+make_user_and_folders() {
+  if ! id classcoin &>/dev/null; then
+    useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin classcoin
+  fi
+  install -d -o root -g root -m 0755 "$APP_DIR"
+  # Settings folder: only root can read it (systemd reads it before starting).
+  install -d -o root -g root -m 0700 /etc/classcoin
+}
+
+screen_off() {
+  [[ -f "$BEFORE" ]] || return 0
+  systemctl disable --now classcoin-screen >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/classcoin-screen.service /etc/classcoin/screen.env "$APP_DIR/screen.py"
+  systemctl daemon-reload
+  systemctl set-default "$(sed -n 1p "$BEFORE")" >/dev/null 2>&1
+  if [[ "$(sed -n 2p "$BEFORE")" == enabled ]]; then
+    systemctl enable getty@tty1.service >/dev/null 2>&1 || true
+  fi
+  rm -f "$BEFORE"
+  echo "The small screen is back to normal. Restart the Pi to see it: sudo reboot"
+}
+
+# ---- Only the screen (a Pi that is not a rig yet) ----
+if [[ "${SCREEN_ONLY:-}" == 1 ]]; then
+  KIND="$(find_screen)"
+  if [[ -z "$KIND" ]]; then
+    echo "No small screen found on this Pi, so there is nothing to set up yet."
+    echo "Install the screen's driver first (for example LCD-show), then run this again."
+    exit 1
+  fi
+  make_user_and_folders
+  screen_on "$KIND"
+  echo "Done. From now on this Pi starts with the status screen, and the desktop is off."
+  echo "To make it a rig, run a join line from the instructor."
+  systemctl restart --no-block classcoin-screen
+  exit 0
 fi
 
 # ---- Settings ----
@@ -61,22 +134,12 @@ if [[ "$RIG_CLASS" != "dedicated" && "$RIG_CLASS" != "city" ]]; then
   echo "Rig class must be dedicated or city."; exit 1
 fi
 
-SCREEN="${SCREEN:-auto}"
-if [[ "$SCREEN" != "auto" && "$SCREEN" != "on" && "$SCREEN" != "off" ]]; then
-  echo "SCREEN must be auto, on or off."; exit 1
-fi
-
 # ---- User and files ----
-if ! id classcoin &>/dev/null; then
-  useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin classcoin
-fi
-install -d -o root -g root -m 0755 "$APP_DIR"
+make_user_and_folders
 # miner.py is owned by root, so the classcoin user cannot change its own code.
 install -o root -g root -m 0644 "$HERE/miner.py" "$APP_DIR/miner.py"
 install -d -o classcoin -g classcoin -m "$FLAGS_MODE" "$FLAGS_DIR"
 
-# Settings file: only root can read it (systemd reads it before starting).
-install -d -o root -g root -m 0700 /etc/classcoin
 umask 077
 cat > /etc/classcoin/miner.env <<ENV
 POOL=$POOL
@@ -100,43 +163,8 @@ systemctl daemon-reload
 systemctl enable classcoin-miner
 systemctl restart classcoin-miner
 
-# ---- Small screen (kiosk mode) ----
-# What the Pi did before we took the screen, so SCREEN=off can put it back.
-BEFORE=/etc/classcoin/before-screen
-
-screen_on() {
-  local kind="$1"
-  if [[ ! -f "$BEFORE" ]]; then
-    { systemctl get-default
-      systemctl is-enabled getty@tty1.service 2>/dev/null || true; } > "$BEFORE"
-  fi
-  install -o root -g root -m 0644 "$HERE/screen.py" "$APP_DIR/screen.py"
-  install -o root -g root -m 0644 "$HERE/classcoin-screen.service" /etc/systemd/system/
-  printf 'SCREEN_KIND=%s\nPOOL=%s\n' "$kind" "$POOL" > /etc/classcoin/screen.env
-  systemctl daemon-reload
-  # Start without the desktop from now on. The miner gets that CPU and memory.
-  systemctl set-default multi-user.target >/dev/null 2>&1
-  systemctl disable getty@tty1.service >/dev/null 2>&1 || true
-  systemctl enable classcoin-screen >/dev/null 2>&1
-}
-
-screen_off() {
-  [[ -f "$BEFORE" ]] || return 0
-  systemctl disable --now classcoin-screen >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/classcoin-screen.service /etc/classcoin/screen.env "$APP_DIR/screen.py"
-  systemctl daemon-reload
-  systemctl set-default "$(sed -n 1p "$BEFORE")" >/dev/null 2>&1
-  if [[ "$(sed -n 2p "$BEFORE")" == enabled ]]; then
-    systemctl enable getty@tty1.service >/dev/null 2>&1 || true
-  fi
-  rm -f "$BEFORE"
-  echo "The small screen is back to normal. Restart the Pi to see it: sudo reboot"
-}
-
-KIND=""
-if [[ -f "$HERE/screen.py" && -f "$HERE/classcoin-screen.service" && "$SCREEN" != "off" ]]; then
-  KIND="$(python3 "$HERE/screen.py" --find || true)"
-fi
+# ---- Small screen: use it, leave it, or give it back ----
+KIND="$(find_screen)"
 if [[ "$SCREEN" == "off" ]]; then
   screen_off
 elif [[ -z "$KIND" ]]; then

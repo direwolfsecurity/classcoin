@@ -76,7 +76,7 @@ def test_miner_status_file_reaches_the_screen(tmp_path: Path) -> None:
     assert screen.speed_text(status) == "812 kH/s"
     assert screen.state_text(status, screen.SKIN) == ("MINING", True)
     # Old news means the miner stopped.
-    assert screen.read_status(str(path), time.time() + 60) is None
+    assert screen.read_status(str(path), time.time() + 90) is None
 
 
 def test_no_status_file_is_fine(tmp_path: Path) -> None:
@@ -96,9 +96,52 @@ def test_broken_status_file(tmp_path: Path, text: str) -> None:
 def test_state_text() -> None:
     skin = dict(screen.SKIN, producing="generating")
     assert screen.state_text({"paused": []}, skin) == ("GENERATING", True)
-    assert screen.state_text({"paused": ["hot", "offline"]}, skin) == ("NO SERVER", False)
+    assert screen.state_text({"paused": ["hot"]}, skin) == ("TOO HOT, RESTING", False)
     assert screen.state_text({"paused": ["server"]}, skin) == ("PAUSED", False)
-    assert screen.state_text(None, skin) == ("MINER STOPPED", False)
+
+
+@pytest.mark.parametrize("link, joined, addresses, title", [
+    ("ok", True, [], "NO NETWORK"),
+    ("ok", False, ["10.0.0.9"], "NOT SET UP YET"),
+    ("connecting", True, ["10.0.0.9"], "CONNECTING"),
+    ("no_name", True, ["10.0.0.9"], "SERVER NOT FOUND"),
+    ("no_answer", True, ["10.0.0.9"], "NO ANSWER"),
+    ("refused", True, ["10.0.0.9"], "RIG KEY REFUSED"),
+    (None, True, ["10.0.0.9"], "MINER STOPPED"),
+])
+def test_problems(link, joined: bool, addresses: list, title: str) -> None:
+    status = {"paused": ["offline"], "link": link, "server": "a.lab:3333"} if link else None
+    lines = screen.problem(status, joined, addresses, "a.lab", True)
+    assert lines[0] == title
+    canvas = screen.Canvas(480, 320, 16)
+    screen.draw(canvas, status, screen.SKIN, addresses, [], False, "pi", lines)
+
+
+def test_no_problem_while_mining() -> None:
+    assert screen.problem({"paused": ["hot"]}, True, ["10.0.0.9"], "a.lab", True) is None
+
+
+def test_miner_says_why_it_is_offline(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "status.json"
+    errors = {"no_name": miner.socket.gaierror("no such name"),
+              "no_answer": ConnectionRefusedError("refused"),
+              "refused": miner.LoginRefused("wrong rig key")}
+    for link, error in errors.items():
+        m = miner.Miner(miner.parse_args(["--pool", "a.lab:3333", "--rig", "r", "--workers", "1",
+                                          "--status-file", str(path)]))
+
+        def fail(problem=error):
+            raise problem
+
+        def stop(seconds):
+            raise KeyboardInterrupt
+        monkeypatch.setattr(m, "session", fail)
+        monkeypatch.setattr(m, "wait", stop)
+        monkeypatch.setattr(m, "start_workers", lambda: None)
+        with pytest.raises(KeyboardInterrupt):
+            m.run()
+        m.write_status_file()
+        assert json.loads(path.read_text())["link"] == link
 
 
 @pytest.mark.parametrize("width, height, bits", [(480, 320, 16), (320, 480, 16), (320, 240, 16),
@@ -138,7 +181,7 @@ def test_skin_falls_back(monkeypatch) -> None:
     def down(*args, **kwargs):
         raise OSError("no route")
     monkeypatch.setattr(screen.urllib.request, "urlopen", down)
-    assert screen.fetch_skin("h:3333", screen.SKIN) == screen.SKIN
+    assert screen.fetch_skin("h:3333", screen.SKIN) == (screen.SKIN, False)
     assert screen.parse_color("red", (1, 2, 3)) == (1, 2, 3)
     assert json.dumps(screen.SKIN)
 

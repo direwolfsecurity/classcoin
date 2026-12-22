@@ -10,7 +10,8 @@ almost no CPU, so the Pi can keep mining.
   python3 screen.py --pool SERVER:3333
 
 miner.py writes its numbers to a small file every 5 seconds. We read that
-file, so the screen keeps working when the miner stops, and says so.
+file, so the screen keeps working when the miner stops, and says so. It also
+works before the Pi is a rig: then it shows the address and "NOT SET UP YET".
 install.sh sets this up as a service when it finds a screen.
 """
 from __future__ import annotations
@@ -28,9 +29,11 @@ import urllib.request
 
 GRAPHICS_DIR = "/sys/class/graphics"
 STATUS_FILE = "/run/classcoin-miner/status.json"
-STALE_SECONDS = 20          # no news from the miner for this long = it stopped
+MINER_SERVICE = "/etc/systemd/system/classcoin-miner.service"   # there = this Pi is a rig
+STALE_SECONDS = 60          # no news from the miner for this long = it stopped
 REDRAW_SECONDS = 1
 SKIN_SECONDS = 60           # ask the server for its name and colors this often
+RETRY_SECONDS = 10          # ... and this often until it answers and we are a rig
 BLOCK_PARTY_SECONDS = 15    # show "BLOCK FOUND!" this long
 HISTORY = 60                # speed bars: one every 5 seconds, so 5 minutes
 MAX_FILE_BYTES = 20_000
@@ -45,6 +48,7 @@ SKIN = {"resource": "ClassCoin", "producing": "mining", "flags": "flags",
 TEXT = (235, 240, 245)
 DIM = (140, 152, 165)
 BAD = (230, 80, 70)
+WAITING = ("NOT SET UP YET", "CONNECTING")     # titles that are not an error
 
 # The classic 5x7 LCD letters, from space to ~. Each letter is 5 columns.
 # Each column is one byte: the lowest bit is the top pixel.
@@ -216,13 +220,36 @@ def number(status, name: str) -> float:
     return value if isinstance(value, (int, float)) else 0
 
 
-def state_text(status, skin: dict) -> tuple:
-    """(words, is it good?)"""
+def problem(status, joined: bool, addresses: list, server: str, found: bool):
+    """What is wrong and what to do about it, as a list of lines. None = all is well.
+
+    The most basic problem comes first: no address, then no rig, then no server.
+    """
+    if not addresses:
+        return ["NO NETWORK", "Plug in the network cable.", "No IP address yet."]
+    if not joined:
+        answer = "answers" if found else "does not answer"
+        lines = ["NOT SET UP YET", "Run a join line on this Pi."]
+        return lines + ([f"Server {server} {answer}."] if server else [])
     if status is None:
-        return "MINER STOPPED", False
+        return ["MINER STOPPED", "On this Pi, run:", "sudo systemctl restart classcoin-miner"]
+    if "offline" not in (status.get("paused") or []):
+        return None
+    server = str(status.get("server") or server)
+    name = server.rpartition(":")[0] or server
+    link = status.get("link")
+    if link == "no_name":
+        return ["SERVER NOT FOUND", f"No address for {name}.", "Check the name and the DNS server."]
+    if link == "no_answer":
+        return ["NO ANSWER", f"from {server}", "Is it on? Trying again."]
+    if link == "refused":
+        return ["RIG KEY REFUSED", f"by {name}.", "Run a new join line on this Pi."]
+    return ["CONNECTING", f"to {server}"]
+
+
+def state_text(status: dict, skin: dict) -> tuple:
+    """(words, is it good?) for a miner that is talking to its server."""
     reasons = status.get("paused") or []
-    if "offline" in reasons:
-        return "NO SERVER", False
     if "hot" in reasons:
         return "TOO HOT, RESTING", False
     if "server" in reasons:
@@ -252,20 +279,86 @@ def ip_addresses() -> list:
     return found
 
 
-def fetch_skin(pool: str, skin: dict) -> dict:
-    """The server's name, words and colors. Keeps the old ones if it does not answer."""
+def fetch_skin(pool: str, skin: dict) -> tuple:
+    """(name, words and colors of the server, did it answer?). Keeps the old ones if not."""
     host = pool.rpartition(":")[0]
     try:
         with urllib.request.urlopen(f"http://{host}:8080/api/skin", timeout=3) as answer:
             data = json.loads(answer.read(MAX_FILE_BYTES))
-        return {name: str(data.get(name, skin[name]))[:40] for name in skin}
+        return {name: str(data.get(name, skin[name]))[:40] for name in skin}, True
     except (OSError, ValueError, AttributeError):
-        return skin
+        return skin, False
+
+
+def draw_trouble(canvas: Canvas, lines: list, pad: int, top: int, accent: tuple) -> None:
+    """A big title, and what to do about it. Red only when something is wrong."""
+    inside, height = canvas.width - 2 * pad, canvas.height
+    size = fit(lines[0], inside, height * 18 // 100)
+    y = top + height * 12 // 100
+    canvas.text(pad, y, lines[0], size, accent if lines[0] in WAITING else BAD)
+    y += height * 25 // 100
+    longest = max([len(line) for line in lines[1:]] + [24])
+    size = fit("x" * longest, inside, height * 8 // 100)
+    for line in lines[1:]:
+        canvas.text(pad, y, line, size, TEXT)
+        y += height * 13 // 100
+
+
+def draw_mining(canvas: Canvas, status: dict, skin: dict, speeds: list, party: bool,
+                pad: int) -> None:
+    """Speed, bars, three boxes and the flag holders."""
+    width, height = canvas.width, canvas.height
+    inside = width - 2 * pad
+    accent = parse_color(skin["accent"], (245, 179, 1))
+    accent_text = parse_color(skin["accent_text"], (0, 0, 0))
+    panel = parse_color(skin["panel"], (26, 33, 41))
+    # What it is doing, and how fast.
+    words, good = state_text(status, skin)
+    size = fit(words, inside, height * 8 // 100)
+    canvas.text(pad, height * 17 // 100, words, size, accent if good else BAD)
+    if party:
+        canvas.box(pad, height * 27 // 100, inside, height * 28 // 100, accent)
+        size = fit("BLOCK FOUND!", inside - 2 * pad, height * 20 // 100)
+        left = (width - text_width("BLOCK FOUND!", size)) // 2
+        canvas.text(left, height * 41 // 100 - LETTER_H * size // 2 + size // 2,
+                    "BLOCK FOUND!", size, accent_text)
+    else:
+        speed = speed_text(status)
+        size = fit("00000 kH/s", inside, height * 18 // 100)
+        canvas.text(pad, height * 27 // 100, speed, size, TEXT)
+        draw_bars(canvas, pad, height * 46 // 100, inside, height * 9 // 100, speeds, accent, panel)
+
+    # Three boxes.
+    temp = status.get("temp_c")
+    boxes = [("BLOCKS", f"{number(status, 'blocks'):.0f}"),
+             ("SHARES", f"{number(status, 'shares_ok'):.0f}"),
+             ("TEMP", f"{temp:.0f} C" if isinstance(temp, (int, float)) else "-")]
+    box_width = (inside - 2 * pad) // 3
+    box_top, box_height = height * 58 // 100, height * 17 // 100
+    for index, (label, value) in enumerate(boxes):
+        left = pad + index * (box_width + pad)
+        canvas.box(left, box_top, box_width, box_height, panel)
+        small = fit("SHARES", box_width - 2 * pad, height * 5 // 100)
+        big = fit(value.rjust(5), box_width - 2 * pad, height * 9 // 100)
+        canvas.text(left + pad, box_top + box_height // 12, label, small, DIM)
+        canvas.text(left + pad, box_top + box_height * 45 // 100, value, big, TEXT)
+
+    # Who holds the rig.
+    names = [str(name) for name in status.get("flags") or []]
+    line = f"{str(skin['flags']).capitalize()}: {', '.join(names) or 'none'}"
+    size = fit("x" * 26, inside, height * 6 // 100)
+    room = (inside // size + 1) // LETTER_W
+    if len(line) > room:
+        line = line[:max(0, room - 2)] + ".."
+    canvas.text(pad, height * 78 // 100, line, size, TEXT if names else DIM)
 
 
 def draw(canvas: Canvas, status, skin: dict, addresses: list, speeds: list,
-         party: bool, hostname: str) -> None:
-    """The whole picture. Sizes come from the screen, so any screen works."""
+         party: bool, hostname: str, trouble=None) -> None:
+    """The whole picture. Sizes come from the screen, so any screen works.
+
+    trouble is a list of lines from problem(). They take the place of the numbers.
+    """
     width, height = canvas.width, canvas.height
     accent = parse_color(skin["accent"], (245, 179, 1))
     accent_text = parse_color(skin["accent_text"], (0, 0, 0))
@@ -285,45 +378,10 @@ def draw(canvas: Canvas, status, skin: dict, addresses: list, speeds: list,
     canvas.text(pad, top, rig, size, accent_text)
     canvas.text(width - pad - text_width(resource, size), top, resource, size, accent_text)
 
-    # What it is doing, and how fast.
-    words, good = state_text(status, skin)
-    size = fit(words, inside, height * 8 // 100)
-    canvas.text(pad, height * 17 // 100, words, size, accent if good else BAD)
-    if party:
-        canvas.box(pad, height * 27 // 100, inside, height * 28 // 100, accent)
-        size = fit("BLOCK FOUND!", inside - 2 * pad, height * 20 // 100)
-        left = (width - text_width("BLOCK FOUND!", size)) // 2
-        canvas.text(left, height * 41 // 100 - LETTER_H * size // 2 + size // 2,
-                    "BLOCK FOUND!", size, accent_text)
+    if trouble:
+        draw_trouble(canvas, trouble, pad, bar, accent)
     else:
-        speed = speed_text(status)
-        size = fit("00000 kH/s", inside, height * 18 // 100)
-        canvas.text(pad, height * 27 // 100, speed, size, TEXT)
-        draw_bars(canvas, pad, height * 46 // 100, inside, height * 9 // 100, speeds, accent, panel)
-
-    # Three boxes.
-    temp = (status or {}).get("temp_c")
-    boxes = [("BLOCKS", f"{number(status, 'blocks'):.0f}"),
-             ("SHARES", f"{number(status, 'shares_ok'):.0f}"),
-             ("TEMP", f"{temp:.0f} C" if isinstance(temp, (int, float)) else "-")]
-    box_width = (inside - 2 * pad) // 3
-    box_top, box_height = height * 58 // 100, height * 17 // 100
-    for index, (label, value) in enumerate(boxes):
-        left = pad + index * (box_width + pad)
-        canvas.box(left, box_top, box_width, box_height, panel)
-        small = fit("SHARES", box_width - 2 * pad, height * 5 // 100)
-        big = fit(value.rjust(5), box_width - 2 * pad, height * 9 // 100)
-        canvas.text(left + pad, box_top + box_height // 12, label, small, DIM)
-        canvas.text(left + pad, box_top + box_height * 45 // 100, value, big, TEXT)
-
-    # Who holds the rig.
-    names = [str(name) for name in (status or {}).get("flags") or []]
-    line = f"{str(skin['flags']).capitalize()}: {', '.join(names) or 'none'}"
-    size = fit("x" * 26, inside, height * 6 // 100)
-    room = (inside // size + 1) // LETTER_W
-    if len(line) > room:
-        line = line[:max(0, room - 2)] + ".."
-    canvas.text(pad, height * 78 // 100, line, size, TEXT if names else DIM)
+        draw_mining(canvas, status or {}, skin, speeds, party, pad)
 
     # Bottom bar: how to reach this Pi.
     foot = height * 86 // 100
@@ -386,12 +444,14 @@ def run(screen: Screen, pool: str, status_file: str) -> None:
     hostname = socket.gethostname()
     speeds = []
     blocks, party_until, last_time = None, 0.0, None
-    skin_at = 0.0
+    skin_at, found = 0.0, False
     while True:
         now = time.monotonic()
-        if pool and now >= skin_at:
-            skin = fetch_skin(pool, skin)
-            skin_at = time.monotonic() + SKIN_SECONDS
+        addresses = ip_addresses()
+        joined = os.path.exists(MINER_SERVICE)
+        if pool and addresses and now >= skin_at:
+            skin, found = fetch_skin(pool, skin)
+            skin_at = time.monotonic() + (SKIN_SECONDS if found and joined else RETRY_SECONDS)
         status = read_status(status_file, time.time())
         if status is not None and status["time"] != last_time:
             last_time = status["time"]
@@ -400,7 +460,9 @@ def run(screen: Screen, pool: str, status_file: str) -> None:
                 party_until = now + BLOCK_PARTY_SECONDS
             blocks = number(status, "blocks")
         canvas = Canvas(screen.width, screen.height, screen.bits)
-        draw(canvas, status, skin, ip_addresses(), speeds, now < party_until, hostname)
+        trouble = problem(status, joined, addresses,
+                          pool.rpartition(":")[0], found)
+        draw(canvas, status, skin, addresses, speeds, now < party_until, hostname, trouble)
         screen.show(canvas)
         time.sleep(REDRAW_SECONDS)
 
