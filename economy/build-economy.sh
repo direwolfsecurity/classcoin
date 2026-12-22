@@ -331,7 +331,22 @@ register_name() {
     in_ct "$REGISTRAR_CT" sudo -u www-data php /opt/registrar/cli.php del "$name.$DOMAIN" >/dev/null 2>&1 || true
     in_ct "$REGISTRAR_CT" sudo -u www-data php /opt/registrar/cli.php add-a "$name.$DOMAIN" "${IP[$name]}" >/dev/null \
         || die "The registrar (container $REGISTRAR_CT) did not take $name.$DOMAIN."
+    # The registrar only keeps a list. This command puts the list into DNS.
+    in_ct "$REGISTRAR_CT" /usr/local/sbin/registrar-apply >/dev/null \
+        || die "The registrar took $name.$DOMAIN but could not publish it. Run: pct exec $REGISTRAR_CT -- registrar-apply"
     ok "$name.$DOMAIN is ${IP[$name]}"
+}
+
+# The range's DNS resolver remembers old answers for up to an hour. Make it ask again.
+forget_old_names() {
+    [[ -n "$REGISTRAR_CT" && -n "$DOMAIN" ]] || return 0
+    local resolver
+    resolver="$(ct_with_ip "$DNS")"
+    if [[ -n "$resolver" ]] && in_ct "$resolver" rndc flush >/dev/null 2>&1; then
+        ok "the resolver ($DNS) forgot its old answers"
+    else
+        info "The resolver ($DNS) may give an old address for up to an hour."
+    fi
 }
 
 # Copy the player list from the home server to the others: same names, passwords and addresses.
@@ -397,6 +412,7 @@ build() {
         install_resource "$name"
         register_name "$name"
     done
+    forget_old_names
     say "Players"
     copy_players
     if [[ "$FORGERANGE" == yes ]]; then say "ForgeRange"; write_forgerange_file; fi
