@@ -30,6 +30,14 @@ say()  { printf '\n== %s\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
 ok()   { printf '   ok    %s\n' "$*"; }
 die()  { printf '\n   ERROR %s\n' "$*" >&2; exit 1; }
+# Never stop without a word: say which command failed, and where.
+stopped() {
+    printf '\n   STOPPED at line %s (code %s): %s\n' "$2" "$1" "$3" >&2
+    printf '   It is safe to run this again. If it stops here again, send this message along.\n' >&2
+}
+set -E
+trap 'stopped "$?" "$LINENO" "$BASH_COMMAND"' ERR
+trap 'printf "\n   STOPPED: interrupted. It is safe to run this again.\n" >&2; exit 130' INT TERM HUP
 usage() { sed -n '2,/^set -euo/{/^set -euo/!p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
@@ -384,7 +392,7 @@ build() {
     copy_players
     if [[ "$FORGERANGE" == yes ]]; then say "ForgeRange"; write_forgerange_file; fi
     if [[ -n "$CONTROL_CT" ]]; then save_zero; fi
-    status
+    status || die "Not everything answers yet. Run this again, or look inside with pct enter."
     say "Next"
     info "Add a Pi:       bash $HERE/build-economy.sh join $HOME_NAME miner1"
     if [[ "$FORGERANGE" == yes ]]; then
@@ -405,7 +413,20 @@ status() {
             printf '   DOWN  %s (container %s)\n' "$name" "${ID[$name]}"; bad=1
         fi
     done
+    logins
     return "$bad"
+}
+
+# The containers have no password. The Proxmox host is the way in.
+logins() {
+    say "How to get in (from this Proxmox host, no password needed)"
+    local name
+    for name in "${NAMES[@]}"; do
+        info "$name"
+        info "   shell:        pct enter ${ID[$name]}"
+        info "   admin site:   https://${IP[$name]}:8443/admin"
+        info "   admin token:  pct exec ${ID[$name]} -- cat /opt/classcoin/data/admin_token"
+    done
 }
 
 join() {
@@ -436,5 +457,5 @@ case "$COMMAND" in
     setup)  setup ;;
     join)   join ;;
     roster) roster ;;
-    status) load_conf; status ;;
+    status) load_conf; status || exit 1 ;;
 esac
