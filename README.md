@@ -62,6 +62,19 @@ bash economy/build-economy.sh --go      # builds it
 | Update the code | `git pull`, then `--go`. Chains and players stay |
 | Is it up? | `status` |
 
+**Logins.** The containers have no root password, so the login prompt on
+the Proxmox console does not work. Go in from the Proxmox host instead.
+`status` prints these lines with your own numbers:
+
+| To get | On the Proxmox host |
+|---|---|
+| A root shell | `pct enter 130` (`pct list` shows the numbers) |
+| The admin token | `pct exec 130 -- cat /opt/classcoin/data/admin_token` |
+| A console password, if you want one | `pct exec 130 -- passwd root` |
+
+The admin site is `https://ADDRESS:8443/admin`. Each resource has its own
+token, and the site opens only from the addresses in `ADMIN_IPS`.
+
 The four questions: Proxmox or one Ubuntu machine, which resources, the
 network and names, on its own or with ForgeRange. Every question has a
 default. `economy/economy.example.conf` explains each setting.

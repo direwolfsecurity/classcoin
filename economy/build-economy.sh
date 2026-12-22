@@ -405,7 +405,20 @@ status() {
             printf '   DOWN  %s (container %s)\n' "$name" "${ID[$name]}"; bad=1
         fi
     done
+    logins
     return "$bad"
+}
+
+# The containers have no password. The Proxmox host is the way in.
+logins() {
+    say "How to get in (from this Proxmox host, no password needed)"
+    local name
+    for name in "${NAMES[@]}"; do
+        info "$name"
+        info "   shell:        pct enter ${ID[$name]}"
+        info "   admin site:   https://${IP[$name]}:8443/admin"
+        info "   admin token:  pct exec ${ID[$name]} -- cat /opt/classcoin/data/admin_token"
+    done
 }
 
 join() {
