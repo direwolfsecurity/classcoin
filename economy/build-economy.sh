@@ -32,11 +32,16 @@ ok()   { printf '   ok    %s\n' "$*"; }
 die()  { printf '\n   ERROR %s\n' "$*" >&2; exit 1; }
 # Never stop without a word: say which command failed, and where.
 stopped() {
-    printf '\n   STOPPED at line %s (code %s): %s\n' "$2" "$1" "$3" >&2
+    local code="$1" line="$2" i=1
+    # Inside in_ct or coinctl, the useful line is the one that called it.
+    while [[ "${FUNCNAME[$i]:-}" == in_ct || "${FUNCNAME[$i]:-}" == coinctl ]]; do
+        line="${BASH_LINENO[$i]}"; i=$((i + 1))
+    done
+    printf '\n   STOPPED at line %s (code %s): %s\n' "$line" "$code" "$(sed -n "${line}s/^ *//p" "${BASH_SOURCE[0]}")" >&2
     printf '   It is safe to run this again. If it stops here again, send this message along.\n' >&2
 }
 set -E
-trap 'stopped "$?" "$LINENO" "$BASH_COMMAND"' ERR
+trap 'stopped "$?" "$LINENO"' ERR
 trap 'printf "\n   STOPPED: interrupted. It is safe to run this again.\n" >&2; exit 130' INT TERM HUP
 usage() { sed -n '2,/^set -euo/{/^set -euo/!p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
@@ -191,10 +196,14 @@ wanted() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 host_name() { if [[ -n "$DOMAIN" ]]; then echo "$1.$DOMAIN"; else echo "${IP[$1]}"; fi; }
 
 # Run something inside a container. No input, so it can't eat the lines of a loop.
+# Its output goes through 'cat' so that no terminal is involved: with one, Proxmox can hang up on
+# the command before it is done (code 129).
 in_ct() {
-    local id="$1"; shift
-    pct exec "$id" -- env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-        HOME=/root LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@" < /dev/null
+    local id="$1" rc=0; shift
+    { { pct exec "$id" -- env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        HOME=/root LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@" < /dev/null 2>&1 >&4 4>&- \
+        | cat >&2 4>&-; } 4>&1 | cat; } || rc=$?
+    return "$rc"
 }
 coinctl() { local name="$1"; shift; in_ct "${ID[$name]}" /opt/classcoin/venv/bin/python /opt/classcoin/coinctl.py "$@"; }
 installed() { ct_exists "${ID[$1]}" && in_ct "${ID[$1]}" test -f /opt/classcoin/data/admin_token 2>/dev/null; }
