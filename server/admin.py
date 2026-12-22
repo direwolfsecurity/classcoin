@@ -35,7 +35,7 @@ from tx import TxError
 
 log = logging.getLogger("admin")
 
-ALIAS_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")     # like jsmith or a_koval
+ALIAS_PATTERN = re.compile(r"^[a-z][a-z0-9._-]{1,19}$")    # like jsmith, a_koval or a.koval
 SNAPSHOT_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 NAME_MAX = 40
 CITY_SYSTEM_MAX = 60
@@ -449,7 +449,7 @@ class Admin:
     def _check_alias(self, alias: str) -> str:
         alias = alias.strip().lower()
         if not ALIAS_PATTERN.match(alias):
-            raise AdminError(f"alias {alias!r}: 2-20 characters, a-z first, then a-z 0-9 _ -")
+            raise AdminError(f"alias {alias!r}: 2-20 characters, a-z first, then a-z 0-9 . _ -")
         if alias in chain.SYSTEM_NAMES or alias == "admin":
             raise AdminError(f"alias {alias!r} is reserved")
         return alias
