@@ -1,0 +1,41 @@
+# Shows the miner's status on a small screen on the Pi (kiosk mode).
+# install.sh turns this on only when it finds a screen.
+# Logs:  journalctl -u classcoin-screen -f
+#
+# It owns tty1, the console the screen would show. SSH and the other
+# consoles (Ctrl+Alt+F2) still work.
+
+[Unit]
+Description=ClassCoin miner status screen
+After=systemd-user-sessions.service getty@tty1.service plymouth-quit.service
+Conflicts=getty@tty1.service display-manager.service
+
+[Service]
+Type=simple
+User=classcoin
+Group=classcoin
+# The video group may draw on /dev/fb*.
+SupplementaryGroups=video
+EnvironmentFile=/etc/classcoin/screen.env
+ExecStart=/usr/bin/python3 /opt/classcoin/screen.py --kind ${SCREEN_KIND} --pool ${POOL}
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+
+Nice=10
+MemoryMax=64M
+
+# Hardening: read only, like the miner.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

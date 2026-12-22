@@ -38,6 +38,9 @@ PI_FILES = {
     "miner.py": ROOT / "miner" / "miner.py",
     "install.sh": ROOT / "miner" / "install.sh",
     "classcoin-miner.service": ROOT / "systemd" / "classcoin-miner.service",
+    # Only used on a Pi with a small screen.
+    "screen.py": ROOT / "miner" / "screen.py",
+    "classcoin-screen.service": ROOT / "systemd" / "classcoin-screen.service",
 }
 
 WALLET_FILE = ROOT / "wallet" / "wallet.py"
@@ -232,6 +235,16 @@ async def file_install(request: Request) -> Response:
 @router.get("/classcoin-miner.service")
 async def file_service(request: Request) -> Response:
     return pi_file("classcoin-miner.service")
+
+
+@router.get("/screen.py")
+async def file_screen(request: Request) -> Response:
+    return pi_file("screen.py")
+
+
+@router.get("/classcoin-screen.service")
+async def file_screen_service(request: Request) -> Response:
+    return pi_file("classcoin-screen.service")
 
 
 @router.get("/ca.crt")

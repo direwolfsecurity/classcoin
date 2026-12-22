@@ -220,6 +220,14 @@ def test_join_script_refuses_a_strange_host(server: Server) -> None:
     assert bad.status_code == 400
 
 
+def test_prepare_a_pi_before_it_is_a_rig(server) -> None:
+    script = server.web().get("/pi", headers={"Host": "classcoin.lab:8080"}).text
+    assert 'site="http://classcoin.lab:8080"' in script and 'POOL="classcoin.lab:' in script
+    assert "SCREEN_ONLY=1" in script and "@" not in script and "RIG_KEY" not in script
+    assert server.web().get("/pi", headers={"Host": 'x";reboot;"'}).status_code == 400
+
+
+
 def test_admin_gets_the_whole_join_line(server: Server) -> None:
     server.app.state.public_host = "classcoin.lab"
     reply = server.web().post("/admin/api/rigs/miner1/join", json={},

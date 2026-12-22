@@ -241,6 +241,8 @@ class Miner:
         self.username = args.rig + "." + args.worker
         self.key = args.key
         self.flags_dir = args.flags_dir
+        self.rig = args.rig
+        self.status_file = args.status_file
         self.ctx = multiprocessing.get_context("fork")
         self.cores = os.cpu_count() or 1
         if args.workers is not None:
@@ -262,6 +264,7 @@ class Miner:
         self.temp_resume_c = 68
         self.temp_c = None
         # Jobs and shares.
+        self.link = "connecting"    # for the small screen: connecting, ok, no_name, no_answer, refused
         self.sock = None
         self.buffer = b""
         self.jobs = {}          # job_id -> (prefix, block_target)
@@ -353,6 +356,7 @@ class Miner:
 
     def connect(self) -> None:
         say(f"Connecting to {self.host}:{self.port} ...")
+        self.write_status_file()    # connecting can take a while: tell the screen first
         self.sock = socket.create_connection((self.host, self.port), timeout=10)
         self.sock.settimeout(0.2)
         self.buffer = b""
@@ -416,6 +420,7 @@ class Miner:
             if message.get("result") is not True:
                 raise LoginRefused(error_text(error))
             say(f"Logged in as {self.username}.")
+            self.link = "ok"
             self.pause("offline", False)
             self.last_report = 0.0  # send flags and status right away
         elif msg_id in self.pending:
@@ -541,6 +546,33 @@ class Miner:
             line += " | PAUSED: " + ", ".join(sorted(self.pause_reasons))
         return line
 
+    def write_status_file(self) -> None:
+        """The same numbers for screen.py, if this Pi has a small screen. No secrets here.
+
+        We write a new file and rename it, so nobody ever reads half a file.
+        """
+        if not self.status_file:
+            return
+        status = {
+            "time": time.time(),
+            "rig": self.rig,
+            "server": f"{self.host}:{self.port}",
+            "link": self.link,
+            "khs": round(self.speed_hs / 1000.0, 1),
+            "shares_ok": self.shares_ok,
+            "shares_bad": self.shares_bad,
+            "blocks": self.blocks,
+            "flags": self.flag_names,
+            "temp_c": self.temp_c,
+            "paused": sorted(self.pause_reasons),
+        }
+        try:
+            with open(self.status_file + ".new", "w", encoding="utf-8") as f:
+                json.dump(status, f)
+            os.replace(self.status_file + ".new", self.status_file)
+        except OSError:
+            pass    # the screen is only an extra: mining goes on
+
     def timers(self, connected: bool) -> None:
         now = time.monotonic()
         if now - self.last_temp >= TEMP_CHECK_SECONDS:
@@ -550,6 +582,7 @@ class Miner:
             self.last_status = now
             self.measure_speed()
             say(self.status_line())
+            self.write_status_file()
         if connected and "offline" not in self.pause_reasons \
                 and now - self.last_report >= REPORT_SECONDS:
             self.last_report = now
@@ -582,9 +615,14 @@ class Miner:
                 self.session()
             except LoginRefused as err:
                 say(f"Login refused: {err}. Check --rig and --key.")
+                self.link = "refused"
                 backoff = MAX_BACKOFF_SECONDS
+            except socket.gaierror as err:
+                say(f"Nobody knows the name {self.host}: {err}")
+                self.link = "no_name"
             except (OSError, ConnectionError) as err:
                 say(f"Connection problem: {err}")
+                self.link = "no_answer"
             self.disconnect()
             if time.monotonic() - started > 60:
                 backoff = 1   # we were connected for a while, so retry fast
@@ -642,6 +680,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=None,
                         help="start with this many workers (the server can change it)")
     parser.add_argument("--flags-dir", default=DEFAULT_FLAGS_DIR, help="flag files folder")
+    parser.add_argument("--status-file", default="",
+                        help="also write the status here, for screen.py")
     return parser.parse_args(argv)
 
 

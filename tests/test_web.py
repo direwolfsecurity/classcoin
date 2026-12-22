@@ -113,7 +113,7 @@ def test_json_api(client: TestClient, node: Node) -> None:
 
 
 def test_pi_files_are_served(client: TestClient) -> None:
-    for name in ("miner.py", "install.sh", "classcoin-miner.service"):
+    for name in web.PI_FILES:
         r = client.get(f"/{name}")
         assert r.status_code == 200
         assert r.content == web.PI_FILES[name].read_bytes()

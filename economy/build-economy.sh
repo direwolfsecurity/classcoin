@@ -404,6 +404,7 @@ build() {
     status || die "Not everything answers yet. Run this again, or look inside with pct enter."
     say "Next"
     info "Add a Pi:       bash $HERE/build-economy.sh join $HOME_NAME miner1"
+    info "Fresh Pi with a small screen, on that Pi:  curl -fsS http://$(host_name "$HOME_NAME"):8080/pi | sudo bash"
     if [[ "$FORGERANGE" == yes ]]; then
         info "Add players:    give $STATE/forgerange.json to ForgeRange (Range > Economy servers)"
     else
