@@ -33,19 +33,34 @@
       <tr><th>Wallet</th><td class="mono" id="address"></td></tr>
     </table>
     <p><button id="collect-btn">Collect</button> <span id="collect-msg"></span></p>
-    <p class="muted">Collect needs your wallet on this browser (the <a href="/wallet">wallet page</a>, over HTTPS),
-    or run <span class="mono">py wallet.py collect</span>.</p>
   </section>
 
-  <section class="panel">
-    <h2>Link your wallet</h2>
-    <p class="muted">Proves the wallet is yours by signing a one-time message. Collected {{ skin.unit }} go to it.</p>
-    <p><button id="link-btn">Link the wallet on this browser</button> <span id="link-msg"></span></p>
-    <p class="muted">Using wallet.py instead? Get a challenge, sign it, paste the result:</p>
-    <p><button id="challenge-btn">Get a challenge</button> <span class="mono wrap" id="challenge"></span></p>
-    <p>Public key <input id="link-pubkey" class="wide-input mono" maxlength="64"><br>
-       Signature <input id="link-sig" class="wide-input mono" maxlength="128">
-       <button id="link-paste-btn">Link</button></p>
+  <section class="panel" id="wallet-panel">
+    <h2>Your wallet</h2>
+    <p id="wallet-state" class="big"></p>
+    <p id="wallet-help" class="muted"></p>
+    <p>
+      <button id="make-btn" class="hidden">Make my wallet</button>
+      <button id="link-btn" class="hidden">Link this wallet</button>
+      <button id="load-btn" class="hidden">Load my wallet file</button>
+      <button id="save-btn" class="hidden">Save my wallet file</button>
+      <input id="load-file" type="file" accept=".json,application/json" class="hidden">
+    </p>
+    <p id="wallet-msg"></p>
+    <details id="wallet-lost" class="hidden">
+      <summary>I lost my wallet file</summary>
+      <p>Nobody can get a lost key back, not even your instructor. You can start again with a new
+      wallet. The {{ skin.unit }} in the old wallet stay there forever.</p>
+      <p><button id="new-btn">Start again with a new wallet</button></p>
+    </details>
+    <details>
+      <summary>Link with the command line (wallet.py)</summary>
+      <p class="muted">Get a challenge, sign it, paste the result:</p>
+      <p><button id="challenge-btn">Get a challenge</button> <span class="mono wrap" id="challenge"></span></p>
+      <p>Public key <input id="link-pubkey" class="wide-input mono" maxlength="64"><br>
+         Signature <input id="link-sig" class="wide-input mono" maxlength="128">
+         <button id="link-paste-btn">Link</button></p>
+    </details>
   </section>
 
   <section class="panel">
@@ -70,5 +85,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/wallet-core.js"></script>
+<script src="/static/wallet-store.js"></script>
 <script src="/static/player.js"></script>
 {% endblock %}

@@ -306,7 +306,20 @@ See what it does: `journalctl -u classcoin-screen -f`. By hand, also download
 
 ## The student wallet
 
-On a Windows PC (PowerShell; use `curl.exe`, not `curl`):
+Students need only a browser:
+
+1. Install the classroom certificate once on each PC (`http://SERVER:8080/ca.crt`,
+   see above).
+2. Log in, open the player page and press **Make my wallet**. This makes the
+   wallet, links it to the student, and saves `wallet-ALIAS.json` in Downloads.
+3. On every other resource, or another PC, press **Load my wallet file** and
+   pick that file. Then **Collect** works there too.
+
+The file holds the student's private key. Whoever has it can take what is in
+the wallet. Nobody can get a lost key back.
+
+**The command-line wallet** does the same, and reads the same file
+(`py wallet.py --wallet wallet-ALIAS.json balance`). On a Windows PC (PowerShell; use `curl.exe`, not `curl`):
 
 ```
 curl.exe -O http://SERVER:8080/wallet.py
