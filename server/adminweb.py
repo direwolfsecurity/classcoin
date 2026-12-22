@@ -407,6 +407,47 @@ async def unban(request: Request) -> Response:
     return ok()
 
 
+def join_command(request: Request, code: str) -> str:
+    """The one line to run on the Pi."""
+    host = request.app.state.public_host or request.url.hostname
+    return f"curl -fsS http://{host}:{request.app.state.http_port}/join/{code} | sudo bash"
+
+
+@router.post("/admin/api/rigs/{rig_id}/join")
+async def rig_join_code(request: Request, rig_id: str) -> Response:
+    """A one-time code: the Pi trades it for its key, so nobody copies a key by hand."""
+    who = check_admin(request)
+    data = await read_json(request)
+    code = request.app.state.join_codes.new(rig_id, text_field(data, "rig_class", "dedicated"),
+                                            text_field(data, "city_system"), who)
+    return ok({"code": code, "command": join_command(request, code)})
+
+
+# ---------- Limited tokens for other programs ----------
+
+@router.get("/admin/api/tokens")
+async def get_tokens(request: Request) -> Response:
+    check_admin(request)
+    return ok(request.app.state.api_tokens.view())
+
+
+@router.post("/admin/api/tokens")
+async def add_token(request: Request) -> Response:
+    who = check_admin(request)
+    data = await read_json(request)
+    scopes = data.get("scopes")
+    if not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes):
+        raise AdminRefused(400, "scopes must be a list, like [\"read\"]")
+    return ok({"token": request.app.state.api_tokens.add(text_field(data, "name"), scopes, who)})
+
+
+@router.post("/admin/api/tokens/{name}/remove")
+async def remove_token(request: Request, name: str) -> Response:
+    who = check_admin(request)
+    request.app.state.api_tokens.remove(name, who)
+    return ok()
+
+
 # ---------- Players ----------
 
 @router.get("/admin/api/players")
@@ -428,6 +469,12 @@ async def add_player(request: Request) -> Response:
 async def import_players(request: Request) -> Response:
     who = check_admin(request)
     return ok(admin_of(request).import_roster(text_field(await read_json(request), "csv"), who))
+
+
+@router.get("/admin/api/players/export")
+async def export_players(request: Request) -> Response:
+    who = check_admin(request)
+    return ok({"csv": admin_of(request).export_roster(who)})
 
 
 @router.post("/admin/api/players/{alias}/remove")

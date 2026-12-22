@@ -57,6 +57,14 @@ def check_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest, expected)
 
 
+def is_password_hash(text: str) -> bool:
+    """True if this looks exactly like a hash hash_password() makes."""
+    start = f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}$"
+    salt, sep, digest = text.removeprefix(start).partition("$")
+    return (text.startswith(start) and sep == "$" and txmod.is_hex(salt, 32)
+            and txmod.is_hex(digest, 64))
+
+
 def check_new_password(password: str) -> None:
     if len(password) < PASSWORD_MIN or len(password) > PASSWORD_MAX:
         raise GameError(f"a password needs {PASSWORD_MIN} to {PASSWORD_MAX} characters")

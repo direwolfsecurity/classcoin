@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Welcome - {{ coin_name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="0; url=/player/{{ alias }}">{% endblock %}
+{% block content %}
+<h1>Welcome, {{ alias }}</h1>
+<p>You are logged in. <a href="/player/{{ alias }}">Go to your page</a></p>
+{% endblock %}

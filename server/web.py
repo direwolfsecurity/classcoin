@@ -496,6 +496,8 @@ def make_web_app(node: Node, https_port: int | None = None, ca_file: Path | None
     app.state.node = node
     app.state.submit_limiter = RateLimiter(SUBMITS_PER_MINUTE, 60)
     app.state.https_port = https_port
+    app.state.http_port = 8080      # classcoind sets the real one
+    app.state.public_host = ""      # how Pis and students reach us (classcoind sets it)
     app.state.ca_file = ca_file
     app.state.wheels_dir = wheels_dir
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")

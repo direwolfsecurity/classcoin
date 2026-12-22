@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Install a ClassCoin resource server on a fresh Ubuntu 24.04 machine.
 #
+# Building several resources on a Proxmox host? Use economy/build-economy.sh.
+# It makes the containers and runs this script in each one.
+#
 # 1. Get the code onto the new server, any way you like:
-#      git clone git@github.com:OWNER/classcoin.git      (needs a GitHub key)
+#      git clone https://github.com/direwolfsecurity/classcoin.git
 #      or copy a tarball made on an existing server:
 #        git -C /opt/classcoin archive --prefix=classcoin/ -o classcoin.tar.gz HEAD
 #        scp classcoin.tar.gz NEWSERVER:   then   tar xzf classcoin.tar.gz
@@ -26,6 +29,12 @@
 #   --no-tests           skip the test suite (about 1 minute).
 #   --no-wheels          skip downloading the student wallet wheels.
 #   --no-start           install everything but do not start classcoind.
+#   --public-host NAME   the name or IP that Pis and students use for this server.
+#                        Default: the first --dns, else the first --ip.
+#   --no-firewall        leave ufw alone. Automatic in a container: ufw is not
+#                        reliable there. Filter on the host or the switch.
+#   --update-code        copy this folder's code over /opt/classcoin first (when
+#                        the code came as a copied folder, not as a git clone).
 #
 # Safe to run again: it never deletes the chain, keys, certs or your files.
 # To change the skin later, run it again with a new --skin.
@@ -43,8 +52,13 @@ API_CLIENTS=()
 RUN_TESTS=1
 GET_WHEELS=1
 START=1
+FIREWALL=1
+UPDATE_CODE=0
+PUBLIC_HOST=""
+IN_CONTAINER=0
+if systemd-detect-virt --container --quiet; then IN_CONTAINER=1; FIREWALL=0; fi
 
-usage() { sed -n '2,32p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,/^set -euo/{/^set -euo/!p}' "$0"; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -58,6 +72,9 @@ while [[ $# -gt 0 ]]; do
     --no-tests)    RUN_TESTS=0; shift ;;
     --no-wheels)   GET_WHEELS=0; shift ;;
     --no-start)    START=0; shift ;;
+    --public-host) PUBLIC_HOST="$2"; shift 2 ;;
+    --no-firewall) FIREWALL=0; shift ;;
+    --update-code) UPDATE_CODE=1; shift ;;
     -h|--help)     usage 0 ;;
     *)             echo "Unknown option: $1"; usage 1 ;;
   esac
@@ -69,7 +86,9 @@ if [[ $EUID -ne 0 ]]; then
   echo "Run with sudo: sudo bash $0"; exit 1
 fi
 OWNER="${SUDO_USER:-}"
-if [[ -z "$OWNER" || "$OWNER" == "root" ]]; then
+if [[ -z "$OWNER" && $IN_CONTAINER -eq 1 ]]; then
+  OWNER="root"        # a container is run from its host, there is no other user
+elif [[ -z "$OWNER" || "$OWNER" == "root" ]]; then
   echo "Run this from your normal user with sudo, not as root directly."; exit 1
 fi
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -98,13 +117,21 @@ OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
 # ---------- Packages and time ----------
 
 step "Packages"
+EXTRA=()
+[[ $IN_CONTAINER -eq 1 ]] || EXTRA=(ufw jq tcpdump)
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get -y install \
-  python3 python3-venv python3-dev git sqlite3 curl ca-certificates ufw jq tcpdump
+  python3 python3-venv python3-dev git sqlite3 curl ca-certificates tzdata "${EXTRA[@]}"
 
 step "Time (block timestamps depend on the server clock)"
-timedatectl set-timezone "$TZ_NAME"
-timedatectl set-ntp true
+if [[ $IN_CONTAINER -eq 1 ]]; then
+  # A container uses its host's clock. Only the host can set it.
+  ln -sf "/usr/share/zoneinfo/$TZ_NAME" /etc/localtime
+  echo "    container: the host keeps the time. It is now $(date)"
+else
+  timedatectl set-timezone "$TZ_NAME"
+  timedatectl set-ntp true
+fi
 
 # ---------- User and code ----------
 
@@ -117,9 +144,9 @@ usermod -aG classcoin "$OWNER"
 step "Code in $APP_DIR"
 if [[ "$SRC" == "$APP_DIR" ]]; then
   echo "    already running from $APP_DIR"
-elif [[ -f "$APP_DIR/server/classcoind.py" ]]; then
+elif [[ -f "$APP_DIR/server/classcoind.py" && $UPDATE_CODE -eq 0 ]]; then
   echo "    $APP_DIR already has code: left alone (update it with git pull there)"
-elif [[ -d "$SRC/.git" ]]; then
+elif [[ -d "$SRC/.git" && $UPDATE_CODE -eq 0 ]]; then
   mkdir -p "$APP_DIR"
   chown "$OWNER" "$APP_DIR"
   as_owner git clone --quiet "$SRC" "$APP_DIR"
@@ -131,7 +158,7 @@ elif [[ -d "$SRC/.git" ]]; then
 else
   mkdir -p "$APP_DIR"
   # Copy the code only: never someone else's chain, venv or secrets.
-  tar -C "$SRC" --exclude=./venv --exclude=./data --exclude=./downloads \
+  tar -C "$SRC" --exclude=./.git --exclude=./venv --exclude=./data --exclude=./downloads \
       --exclude='__pycache__' --exclude=./server/admin_allow.txt \
       --exclude=./server/rigs.toml --exclude=./server/api_clients.toml \
       --exclude=./server/secrets.toml --exclude=./server/roster.csv \
@@ -220,12 +247,18 @@ install -o "$OWNER" -g classcoin -m 644 "$TLS/ca.crt" "$OWNER_HOME/classcoin-ca.
 step "systemd service (skin: $SKIN)"
 install -m 644 "$APP_DIR/systemd/classcoind.service" /etc/systemd/system/classcoind.service
 mkdir -p /etc/systemd/system/classcoind.service.d
+if [[ -z "$PUBLIC_HOST" ]]; then
+  PUBLIC_HOST="${CERT_DNS[0]:-${CERT_IPS[0]:-$(hostname -I | awk '{print $1}')}}"
+fi
+if [[ ! "$PUBLIC_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+  echo "Strange --public-host: $PUBLIC_HOST"; exit 1
+fi
 # The skin is picked here, so server/config.toml stays the same as in git.
 cat > /etc/systemd/system/classcoind.service.d/local.conf <<EOF
 # Written by install-server.sh. Settings for THIS server only.
 [Service]
 ExecStart=
-ExecStart=$APP_DIR/venv/bin/python $APP_DIR/server/classcoind.py --config $APP_DIR/server/config.toml --skin $APP_DIR/server/skins/$SKIN.toml
+ExecStart=$APP_DIR/venv/bin/python $APP_DIR/server/classcoind.py --config $APP_DIR/server/config.toml --skin $APP_DIR/server/skins/$SKIN.toml --public-host $PUBLIC_HOST
 EOF
 systemctl daemon-reload
 systemctl enable classcoind
@@ -233,6 +266,9 @@ systemctl enable classcoind
 # ---------- Firewall ----------
 
 step "Firewall: SSH, 3333 (miners), 8080 + 8443 (web), 8332 (listed clients only)"
+if [[ $FIREWALL -eq 0 ]]; then
+  echo "    ufw not used here. Filter on the host or the switch if you need to."
+else
 ufw allow OpenSSH
 for port in 3333 8080 8443; do
   if [[ "$LAB_SUBNET" == "any" ]]; then
@@ -245,6 +281,7 @@ for ip in "${API_CLIENTS[@]}"; do
   ufw allow from "$ip" to any port 8332 proto tcp
 done
 ufw --force enable
+fi
 
 # ---------- Start ----------
 
@@ -280,7 +317,7 @@ Next steps:
      (scp, then delete the copy) and use --ca-dir, so there is only one CA.
   3. Check it:  $APP_DIR/venv/bin/python $APP_DIR/coinctl.py status
   4. Add players: coinctl.py player import roster.csv   (first,last,alias)
-     Add rigs from the admin site, then run install.sh on each Pi.
+     Add a rig:   coinctl.py rig join miner1   (prints one line to run on the Pi)
   5. Node API (bank): copy server/api_clients.example.toml to
      server/api_clients.toml, fill it in, then: sudo systemctl reload classcoind
 EOF

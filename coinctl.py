@@ -12,10 +12,14 @@ in the classcoin group to read the admin token.
   coinctl pause | resume
   coinctl rig list | add RIG [--class city --city "DCC train control"] | key RIG
   coinctl rig set RIG name=value ... | blackout RIG on|off | remove RIG
+  coinctl rig join RIG [--class city --city "..."]   (one line to paste on the Pi, works once)
+  coinctl token list | add NAME SCOPE [SCOPE ...] | remove NAME
+                                                (limited tokens: read players rigs pause)
   coinctl kick RIG | kick --ip IP
   coinctl ban IP [--reason TEXT] | unban IP | bans
   coinctl player list | add ALIAS FIRST LAST [--address A] | import roster.csv
   coinctl player remove ALIAS | alias OLD NEW | address ALIAS ADDRESS
+  coinctl player export                         (CSV with password hashes, for the next server)
   coinctl player password ALIAS | passwords     (passwords = everyone without one)
   coinctl player shield ALIAS MINUTES           (0 = remove the shield)
   coinctl flags rotate                          (every flag file stops working)
@@ -219,6 +223,11 @@ def cmd_rig(api: AdminApi, args: argparse.Namespace) -> None:
         result = api.post(f"rigs/{args.items[0]}/key")
         print(f"New key for {args.items[0]} (the old one stopped working):")
         print(result["key"])
+    elif action == "join":
+        result = api.post(f"rigs/{args.items[0]}/join", {"rig_class": args.rig_class,
+                                                       "city_system": args.city})
+        print(f"Run this on the Pi for {args.items[0]} (works once, for 24 hours):")
+        print(result["command"])
     elif action == "set":
         api.post(f"rigs/{args.items[0]}", {"fields": pairs(args.items[1:])})
         print("Saved. The miner gets the new settings now.")
@@ -229,7 +238,25 @@ def cmd_rig(api: AdminApi, args: argparse.Namespace) -> None:
         api.post(f"rigs/{args.items[0]}/remove")
         print("Removed.")
     else:
-        raise CtlError("rig list | add | key | set | blackout | remove")
+        raise CtlError("rig list | add | join | key | set | blackout | remove")
+
+
+def cmd_token(api: AdminApi, args: argparse.Namespace) -> None:
+    if args.action == "list":
+        table([[t["name"], t["scopes"], when(t["created_at"])] for t in api.get("tokens")],
+              ["name", "scopes", "made"])
+    elif args.action == "add":
+        result = api.post("tokens", {"name": args.items[0], "scopes": args.items[1:]})
+        if args.quiet:
+            print(result["token"])
+            return
+        print(f"Token for {args.items[0]} (shown ONCE):")
+        print(result["token"])
+    elif args.action == "remove":
+        api.post(f"tokens/{args.items[0]}/remove")
+        print("Removed. It stopped working now.")
+    else:
+        raise CtlError("token list | add | remove")
 
 
 def cmd_kick(api: AdminApi, args: argparse.Namespace) -> None:
@@ -267,6 +294,8 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
         text = Path(items[0]).read_text(encoding="utf-8-sig")
         result = api.post("players/import", {"csv": text})
         print(f"Imported: {result['added']} added, {result['updated']} updated.")
+    elif action == "export":
+        print(api.get("players/export")["csv"], end="")
     elif action == "remove":
         api.post(f"players/{items[0]}/remove")
         print(f"Removed {items[0]}.")
@@ -291,7 +320,7 @@ def cmd_player(api: AdminApi, args: argparse.Namespace) -> None:
         table([[alias, password] for alias, password in sorted(result.items())],
               ["alias", "starting password (shown once)"])
     else:
-        raise CtlError("player list | add | import | remove | alias | address | password | "
+        raise CtlError("player list | add | import | export | remove | alias | address | password | "
                        "passwords | shield")
 
 
@@ -356,6 +385,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     rig.add_argument("items", nargs="*")
     rig.add_argument("--class", dest="rig_class", default="dedicated")
     rig.add_argument("--city", default="")
+    token = sub.add_parser("token")
+    token.add_argument("action")
+    token.add_argument("items", nargs="*")
+    token.add_argument("--quiet", action="store_true", help="print only the token (scripts)")
     kick = sub.add_parser("kick")
     kick.add_argument("rig", nargs="?")
     kick.add_argument("--ip")
@@ -391,7 +424,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 COMMANDS = {
     "status": cmd_status, "param": cmd_param, "pause": cmd_pause, "resume": cmd_pause,
-    "rig": cmd_rig, "kick": cmd_kick, "ban": cmd_ban, "unban": cmd_ban, "bans": cmd_ban,
+    "rig": cmd_rig, "token": cmd_token, "kick": cmd_kick, "ban": cmd_ban, "unban": cmd_ban, "bans": cmd_ban,
     "player": cmd_player, "flags": cmd_flags, "airdrop": cmd_airdrop, "snapshot": cmd_snapshot,
     "snapshots": cmd_snapshot, "restore": cmd_snapshot, "reset": cmd_reset, "log": cmd_log,
     "event": later, "achievement": later, "season-end": later, "freeze": later,

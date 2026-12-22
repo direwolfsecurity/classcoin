@@ -29,7 +29,7 @@ import params
 import stratum
 import tx as txmod
 from chain import Block, Chain
-from game.players import hash_password, new_password
+from game.players import hash_password, is_password_hash, new_password
 from node import Node, SubmitError
 from tx import TxError
 
@@ -350,6 +350,21 @@ class Admin:
         self.load_rigs_into_pool()
         self._log(who, "rig set", {"rig_id": rig_id, "fields": fields})
 
+    def set_health_pause(self, rig_id: str, paused: bool, who: Who) -> bool:
+        """A service check failed (or works again). Returns True if anything changed.
+
+        This is separate from the instructor's own pause: a check that passes
+        can never start a rig the instructor paused.
+        """
+        row = self._rig_row(rig_id)
+        if bool(row["health_paused"]) == paused:
+            return False
+        row["health_paused"] = int(paused)
+        self.db.save_rig(row)
+        self.load_rigs_into_pool()
+        self._log(who, "rig health pause" if paused else "rig health resume", {"rig_id": rig_id})
+        return True
+
     def _rig_value(self, name: str, text: str) -> Any:
         """Check one rig setting typed by the instructor. '' means 'use the default'."""
         numbers = {"workers": (0, 64), "temp_pause_c": (40, 79), "temp_resume_c": (30, 78),
@@ -472,6 +487,10 @@ class Admin:
 
         New aliases are added. Existing aliases get their names updated and
         keep their address. Nobody is deleted.
+
+        An optional password_hash column (from export_roster on another
+        resource server) gives the same password on both. It is used only
+        for a player who has no password here yet.
         """
         reader = csv.DictReader(io.StringIO(csv_text.lstrip("﻿")))
         if reader.fieldnames is None:
@@ -490,7 +509,14 @@ class Admin:
                 alias = self._check_alias(row["alias"])
                 old = self._find_player(alias)
                 address = row.get("address", "") or (old["address"] if old else "")
+                stored = row.get("password_hash", "")
+                if stored and not is_password_hash(stored):
+                    raise AdminError("password_hash is not one of ours")
                 self._save_player(alias, row["first"], row["last"], address)
+                if stored and (old is None or old["password_hash"] == ""):
+                    player = self._find_player(alias)
+                    player["password_hash"] = stored
+                    self.db.save_player(player)
             except AdminError as err:
                 raise AdminError(f"line {number}: {err}") from None
             if old is None:
@@ -499,6 +525,60 @@ class Admin:
                 updated += 1
         self._log(who, "roster import", {"added": added, "updated": updated})
         return {"added": added, "updated": updated}
+
+    def export_roster(self, who: Who) -> str:
+        """The roster as a CSV for ANOTHER resource server: addresses and password hashes too.
+
+        Keep it private. A hash is not a password, but weak passwords can be guessed from it.
+        """
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["first", "last", "alias", "address", "password_hash"])
+        for player in self.db.all_players():
+            writer.writerow([player["first_name"], player["last_name"], player["alias"],
+                             player["address"], player["password_hash"]])
+        self._log(who, "roster export")
+        return out.getvalue()
+
+    def sync_players(self, items: list[dict], who: Who) -> dict[str, Any]:
+        """Another program (ForgeRange) owns the roster and sends all of it.
+
+        Adds new aliases and sets addresses. One bad line never stops the rest.
+        Nobody is deleted: players who are not in the list are only reported,
+        because removing a player also removes what the game owes them.
+        """
+        added, changed, skipped, seen = [], [], [], set()
+        for item in items:
+            name = str(item.get("alias", ""))
+            try:
+                alias = self._check_alias(name)
+                if alias in seen:
+                    raise AdminError("two players would have the same alias here")
+                seen.add(alias)
+                old = self._find_player(alias)
+                address = str(item.get("address") or "").strip().lower()
+                if address and address != (old["address"] if old else ""):
+                    owner = self._address_owner(address)
+                    if owner not in ("", alias):
+                        raise AdminError("that address belongs to another player")
+                if old is None:
+                    self._save_player(alias, "", "", address)
+                    added.append(alias)
+                elif address and address != old["address"]:
+                    self._save_player(alias, old["first_name"], old["last_name"], address)
+                    changed.append(alias)
+            except AdminError as err:
+                skipped.append({"alias": name[:40], "reason": str(err)})
+        extra = [p["alias"] for p in self.db.all_players() if p["alias"] not in seen]
+        if added or changed:
+            self._log(who, "roster sync", {"added": added, "changed": changed})
+        return {"added": added, "changed": changed, "skipped": skipped, "not_in_list": extra}
+
+    def _address_owner(self, address: str) -> str:
+        for player in self.db.all_players():
+            if player["address"] == address:
+                return player["alias"]
+        return ""
 
     def remove_player(self, alias: str, who: Who) -> None:
         alias = alias.strip().lower()
@@ -639,11 +719,18 @@ class Admin:
         if not path.exists():
             raise AdminError(f"no snapshot called {name}")
         self.snapshot("", Who(who.name, who.ip))   # safety copy of NOW, first
+        tokens = self.db.conn.execute("SELECT * FROM api_tokens").fetchall()
         source = sqlite3.connect(str(path))
         try:
             source.backup(self.db.conn)
         finally:
             source.close()
+        self.db.upgrade()                          # the snapshot may be from an older version
+        # Limited tokens stay as they are NOW: a removed token must not come back to life.
+        self.db.conn.execute("DELETE FROM api_tokens")
+        self.db.conn.execute("DELETE FROM join_codes")
+        self.db.conn.executemany("INSERT INTO api_tokens VALUES (?, ?, ?, ?)", tokens)
+        self.db.conn.commit()
         restored = dbmod.load_chain(self.db)
         if restored is None:
             raise AdminError("that snapshot has no chain in it")

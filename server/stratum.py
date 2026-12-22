@@ -78,6 +78,7 @@ class Rig:
     max_flags: int | None = None      # game settings (Phase 6)
     payout_pct: int = 100
     blackout: bool = False
+    health_paused: bool = False       # paused by a service check, not by the instructor
 
 
 def hash_rig_key(key: str) -> str:
@@ -104,6 +105,7 @@ def rig_from_row(row: dict) -> Rig:
         max_flags=row["max_flags"],
         payout_pct=row["payout_pct"],
         blackout=bool(row["blackout"]),
+        health_paused=bool(row["health_paused"]),
     )
 
 
@@ -115,6 +117,7 @@ def rig_to_row(rig: Rig, created_at: int) -> dict:
         "temp_pause_c": rig.temp_pause_c, "temp_resume_c": rig.temp_resume_c,
         "max_flags": rig.max_flags, "payout_pct": rig.payout_pct,
         "blackout": int(rig.blackout), "created_at": created_at,
+        "health_paused": int(rig.health_paused),
     }
 
 
@@ -470,7 +473,7 @@ class StratumServer:
         """No work while the whole network or this rig is paused."""
         if self.network_paused:
             return True
-        return session.rig is not None and session.rig.paused
+        return session.rig is not None and (session.rig.paused or session.rig.health_paused)
 
     def set_network_paused(self, paused: bool) -> None:
         """Pause or resume the whole network.

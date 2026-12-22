@@ -30,10 +30,13 @@ from pathlib import Path
 import uvicorn
 
 import admin as adminmod
+import access
 import adminweb
 import certs
 import chain
 import db as dbmod
+import joinweb
+import moduleapi
 import nodeapi
 import playerweb
 import skin as skinmod
@@ -78,6 +81,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--node-api-tls", choices=TLS_MODES, help="Node API encryption")
     parser.add_argument("--tls-dir", help="folder with ca.crt and node-api.crt/.key")
     parser.add_argument("--admin-allow", help="admin IP allowlist file")
+    parser.add_argument("--public-host", default="",
+                        help="the name or IP that Pis and students use for this server")
     parser.add_argument("--skin", help="skin file (like server/skins/water.toml)")
     return parser.parse_args(argv)
 
@@ -114,6 +119,7 @@ def load_settings(args: argparse.Namespace) -> dict:
     settings["admin_allow_file"] = Path(args.admin_allow or admin_settings.get(
         "allow_file", str(HERE / "admin_allow.txt")))
     settings["admin_require_https"] = bool(admin_settings.get("require_https", True))
+    settings["public_host"] = args.public_host or server.get("public_host", "")
     settings["skin_file"] = Path(args.skin or config.get("skin", {}).get(
         "file", str(skinmod.DEFAULT_SKIN)))
     return settings
@@ -432,6 +438,10 @@ async def run(settings: dict, args: argparse.Namespace) -> None:
                               settings["admin_require_https"])
     adminweb.install(web_app, admin, auth)
     playerweb.install(web_app, game)
+    web_app.state.http_port = settings["web_port"]
+    web_app.state.public_host = settings["public_host"]
+    joinweb.install(web_app, access.JoinCodes(database, admin))
+    moduleapi.install(web_app, access.ApiTokens(database, admin))
     web_servers = []
     web_servers.append(await start_http(web_app, settings["web_host"],
                                         settings["web_port"], "Web site"))
