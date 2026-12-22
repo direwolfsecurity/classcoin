@@ -21,6 +21,7 @@ everything to zero at any time.
 |---|---|---|
 | `server/` (`classcoind`) | Ubuntu 24.04 | Node, mining pool, game, web site, admin site |
 | `miner/miner.py` | Raspberry Pi | Mines. Standard library only, Python 3.9+ |
+| `miner/screen.py` | Raspberry Pi with a small LCD | Shows the mining status. Same rules as the miner |
 | `wallet/wallet.py` | Student PCs | Command-line wallet (there is also a browser wallet) |
 | `coinctl.py` | The server | Instructor command line |
 
@@ -262,6 +263,25 @@ sudo bash install.sh
 It asks for the pool (`SERVER:3333`), the rig id and rig key (from the
 admin site) and the rig class (`dedicated` or `city`). The miner runs as
 its own user at the lowest priority, and pauses when the Pi gets hot.
+
+### A Pi with a small screen
+
+If the Pi has a small LCD (for example one set up with
+[goodtft's LCD-show](https://github.com/goodtft/LCD-show)), the install finds
+it and shows the mining status there: rig name, speed, blocks, shares,
+temperature, who holds the rig, and the Pi's IP address. Set up the LCD
+first, then run the join line. A normal HDMI monitor is left alone.
+
+The desktop is turned off, so the miner gets that CPU and memory. SSH works
+as before. To choose, put `SCREEN=` in the join line:
+
+| | |
+|---|---|
+| `curl ... \| sudo SCREEN=off bash` | Do not use the screen. Also gives the desktop back |
+| `curl ... \| sudo SCREEN=on bash` | Use it on a `city` rig too (they are left alone by default) |
+
+See what it does: `journalctl -u classcoin-screen -f`. By hand, also download
+`screen.py` and `classcoin-screen.service` before you run `install.sh`.
 
 ## The student wallet
 

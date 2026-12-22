@@ -15,7 +15,9 @@ Type=simple
 User=classcoin
 Group=classcoin
 EnvironmentFile=/etc/classcoin/miner.env
-ExecStart=/usr/bin/python3 /opt/classcoin/miner.py --pool ${POOL} --rig ${RIG_ID} --rig-class ${RIG_CLASS} --flags-dir /opt/classcoin/flags
+ExecStart=/usr/bin/python3 /opt/classcoin/miner.py --pool ${POOL} --rig ${RIG_ID} --rig-class ${RIG_CLASS} --flags-dir /opt/classcoin/flags --status-file /run/classcoin-miner/status.json
+# A small folder in memory for the status file. screen.py reads it.
+RuntimeDirectory=classcoin-miner
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1

@@ -148,12 +148,13 @@ classcoin/
     templates/  static/
   miner/
     miner.py           # stdlib-only Pi miner
+    screen.py          # stdlib-only status screen for a Pi with a small LCD
     install.sh         # served at http://SERVER:8080/install.sh
   wallet/
     wallet.py          # CLI wallet; `py wallet.py install` gets cryptography
     fetch_wheels.sh    # run once while online: wheels served at /wheels/
   coinctl.py           # instructor CLI
-  systemd/             # classcoind.service, classcoin-miner.service
+  systemd/             # classcoind, classcoin-miner, classcoin-screen services
   docs/
     protocol.md        # stratum-lite vs real Stratum differences
     node_api.md        # Node API + message signing, for other services
@@ -305,6 +306,13 @@ from real Stratum in `docs/protocol.md`.
   `IOSchedulingClass=idle`, `MemoryMax=128M`, `Restart=always`. City rigs
   also get `CPUQuota=100%` (one core's worth) as a hard ceiling on top of
   the worker count.
+- **Small screens** (`miner/screen.py`, optional, its own service): same
+  rules as the miner (one file, stdlib only, Python 3.9+). No desktop, no
+  browser: it draws into `/dev/fbN`. `miner.py --status-file` writes the
+  numbers (never the key) to `/run/classcoin-miner/status.json`; the skin
+  words and colors come from the server's `/api/skin`. `install.sh` turns it
+  on when it finds an LCD, and turns the desktop off. `SCREEN=off` undoes
+  that. A `city` rig's screen is never taken without `SCREEN=on`.
 
 ## Game layer
 

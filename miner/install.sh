@@ -7,6 +7,13 @@
 # No questions asked if you set these first:
 #   sudo POOL=10.0.0.5:3333 RIG_ID=pi03 RIG_KEY=... RIG_CLASS=dedicated bash install.sh
 #
+# A Pi with a small screen (goodtft LCD-show and others) also shows the mining
+# status on it, if screen.py and classcoin-screen.service are in the folder.
+# The desktop is turned off for that. You can choose:
+#   SCREEN=auto   use a screen if there is one (default; never on a city rig)
+#   SCREEN=on     use it on a city rig too
+#   SCREEN=off    do not use it, and give the desktop back
+#
 # Safe to run again (for example, to change the key or update miner.py).
 set -euo pipefail
 
@@ -54,6 +61,11 @@ if [[ "$RIG_CLASS" != "dedicated" && "$RIG_CLASS" != "city" ]]; then
   echo "Rig class must be dedicated or city."; exit 1
 fi
 
+SCREEN="${SCREEN:-auto}"
+if [[ "$SCREEN" != "auto" && "$SCREEN" != "on" && "$SCREEN" != "off" ]]; then
+  echo "SCREEN must be auto, on or off."; exit 1
+fi
+
 # ---- User and files ----
 if ! id classcoin &>/dev/null; then
   useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin classcoin
@@ -88,8 +100,63 @@ systemctl daemon-reload
 systemctl enable classcoin-miner
 systemctl restart classcoin-miner
 
+# ---- Small screen (kiosk mode) ----
+# What the Pi did before we took the screen, so SCREEN=off can put it back.
+BEFORE=/etc/classcoin/before-screen
+
+screen_on() {
+  local kind="$1"
+  if [[ ! -f "$BEFORE" ]]; then
+    { systemctl get-default
+      systemctl is-enabled getty@tty1.service 2>/dev/null || true; } > "$BEFORE"
+  fi
+  install -o root -g root -m 0644 "$HERE/screen.py" "$APP_DIR/screen.py"
+  install -o root -g root -m 0644 "$HERE/classcoin-screen.service" /etc/systemd/system/
+  printf 'SCREEN_KIND=%s\nPOOL=%s\n' "$kind" "$POOL" > /etc/classcoin/screen.env
+  systemctl daemon-reload
+  # Start without the desktop from now on. The miner gets that CPU and memory.
+  systemctl set-default multi-user.target >/dev/null 2>&1
+  systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+  systemctl enable classcoin-screen >/dev/null 2>&1
+}
+
+screen_off() {
+  [[ -f "$BEFORE" ]] || return 0
+  systemctl disable --now classcoin-screen >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/classcoin-screen.service /etc/classcoin/screen.env "$APP_DIR/screen.py"
+  systemctl daemon-reload
+  systemctl set-default "$(sed -n 1p "$BEFORE")" >/dev/null 2>&1
+  if [[ "$(sed -n 2p "$BEFORE")" == enabled ]]; then
+    systemctl enable getty@tty1.service >/dev/null 2>&1 || true
+  fi
+  rm -f "$BEFORE"
+  echo "The small screen is back to normal. Restart the Pi to see it: sudo reboot"
+}
+
+KIND=""
+if [[ -f "$HERE/screen.py" && -f "$HERE/classcoin-screen.service" && "$SCREEN" != "off" ]]; then
+  KIND="$(python3 "$HERE/screen.py" --find || true)"
+fi
+if [[ "$SCREEN" == "off" ]]; then
+  screen_off
+elif [[ -z "$KIND" ]]; then
+  if [[ "$SCREEN" == "on" ]]; then echo "No small screen found on this Pi."; fi
+elif [[ "$RIG_CLASS" == "city" && "$SCREEN" != "on" ]]; then
+  # A city Pi may already show something important. Never take its screen.
+  echo "This city rig has a screen. We leave it alone. To use it: SCREEN=on"
+  KIND=""
+else
+  screen_on "$KIND"
+fi
+
 echo
 echo "Installed. Rig $RIG_ID ($RIG_CLASS) mining to $POOL."
 echo "Watch it:   journalctl -u classcoin-miner -f"
 echo "Stop it:    sudo systemctl stop classcoin-miner"
 echo "Flags go in $FLAGS_DIR (file name = player alias, content = flag token)."
+if [[ -n "$KIND" ]]; then
+  echo "This Pi has a small screen. It now shows the mining status, and the desktop is off."
+  echo "Undo that:  run the install again with SCREEN=off"
+  # Last step: this closes the desktop, and any terminal window that is open on it.
+  systemctl restart --no-block classcoin-screen
+fi
