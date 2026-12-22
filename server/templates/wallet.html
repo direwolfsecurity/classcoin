@@ -34,7 +34,9 @@
 
   <section id="setup" class="panel hidden">
     <h2>Get started</h2>
-    <p><button id="make">Make a new wallet</button></p>
+    <p>The easy way: log in and use <b>Make my wallet</b> on <a href="/login">your player page</a>. It links the wallet too.</p>
+    <p><button id="make">Make a new wallet</button> <button id="load">Load my wallet file</button>
+       <input id="load-file" type="file" accept=".json,application/json" class="hidden"></p>
     <p>Or import a key you already have (64 hex characters, from <span class="mono">wallet.py export-key</span>):</p>
     <p><input id="import-key" class="wide-input mono" maxlength="64" autocomplete="off">
        <button id="import">Import</button></p>
@@ -89,6 +91,7 @@
 
     <div class="panel">
       <h2>Backup and danger zone</h2>
+      <p><button id="b-save">Save my wallet file</button></p>
       <p><button id="b-show">Show my private key</button> <span class="mono wrap" id="b-key"></span></p>
       <p><button id="b-forget">Forget this wallet on this browser</button></p>
     </div>
@@ -98,5 +101,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/wallet-core.js"></script>
+<script src="/static/wallet-store.js"></script>
 <script src="/static/wallet.js"></script>
 {% endblock %}

@@ -6,36 +6,11 @@
 // Words from the skin (Electricity, Water, Corn...), set on <body data-...>.
 const SKIN = document.body.dataset;
 
-const STORAGE_KEY = "classcoin.wallet.v1";
 let info = null;     // /api/info: chain id, min fee, limits
 let wallet = null;   // { key, pubkey, address }
 
 function $(id) { return document.getElementById(id); }
 function show(id, on) { $(id).classList.toggle("hidden", !on); }
-
-// ---------- Saving the key in this browser ----------
-
-function readSaved() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-  } catch (e) {
-    return null;
-  }
-}
-
-function writeSaved(data) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    return true;
-  } catch (e) {
-    alert("This browser will not save the wallet (private mode?). Back up your key now!");
-    return false;
-  }
-}
-
-function forgetSaved() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* nothing saved anyway */ }
-}
 
 // ---------- Talking to the server ----------
 
@@ -72,7 +47,7 @@ async function start() {
   show("app", true);
   $("w-chain").textContent = info.chain_id;
   $("s-fee").value = info.min_fee_coins;
-  const saved = readSaved();
+  const saved = WalletStore.read();
   if (saved && saved.seed) {
     await openWallet(saved.seed, saved.chain_id);
   } else {
@@ -95,7 +70,7 @@ function showNeedHttps() {
 
 async function openWallet(seed, lastChainId) {
   wallet = await ClassCoin.loadSeed(seed);
-  writeSaved({ seed: seed, chain_id: info.chain_id });
+  WalletStore.write({ seed: seed, chain_id: info.chain_id });
   if (lastChainId && lastChainId !== info.chain_id) {
     alert("The chain was reset. Your address is the same, but balances started again at zero.");
   }
@@ -211,13 +186,13 @@ async function signMessage() {
 
 function showKey() {
   if (!confirm("Anyone who sees your private key can take ALL your " + SKIN.unit + ". Show it?")) return;
-  $("b-key").textContent = readSaved().seed;
+  $("b-key").textContent = WalletStore.read().seed;
 }
 
 function forget() {
   if (!confirm("Forget this wallet? Without a backup of the key, the " + SKIN.unit + " are gone forever.")) return;
   if (!confirm("Really? Did you back up your private key?")) return;
-  forgetSaved();
+  WalletStore.forget();
   location.reload();
 }
 
@@ -225,7 +200,23 @@ function forget() {
 
 async function makeNew() {
   await openWallet(await ClassCoin.newSeed(), null);
-  alert("Wallet made. Back up your private key now (Backup and danger zone).");
+  saveFile();
+  alert("Wallet made. Your wallet file is in your Downloads folder. Now link it on your player page.");
+}
+
+function saveFile() {
+  WalletStore.download(WalletStore.read().seed, wallet.address, wallet.address.slice(0, 10));
+}
+
+async function loadFile() {
+  const file = $("load-file").files[0];
+  $("load-file").value = "";
+  if (!file) return;
+  try {
+    await openWallet(await WalletStore.readFile(file), null);
+  } catch (err) {
+    alert("Could not load: " + err.message);
+  }
 }
 
 async function importKey() {
@@ -238,6 +229,9 @@ async function importKey() {
 
 $("make").addEventListener("click", makeNew);
 $("import").addEventListener("click", importKey);
+$("load").addEventListener("click", function () { $("load-file").click(); });
+$("load-file").addEventListener("change", loadFile);
+$("b-save").addEventListener("click", saveFile);
 $("s-review").addEventListener("click", review);
 $("s-send").addEventListener("click", send);
 $("s-cancel").addEventListener("click", function () { pending = null; show("s-confirm", false); });

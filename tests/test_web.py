@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -172,3 +174,15 @@ def test_close_all_ends_streams_politely(node: Node) -> None:
         return got
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("page,scripts", [("player.html", ["player.js"]), ("wallet.html", ["wallet.js"])])
+def test_scripts_only_use_ids_on_their_page(page: str, scripts: list[str]) -> None:
+    """A renamed button would break the wallet without any error on the server."""
+    server = Path(__file__).resolve().parent.parent / "server"
+    html = (server / "templates" / page).read_text()
+    assert "wallet-store.js" in html
+    for name in scripts:
+        code = (server / "static" / name).read_text()
+        for used in set(re.findall(r'(?:\$|show)\("([a-z0-9-]+)"', code)):
+            assert f'id="{used}"' in html, (name, used)
