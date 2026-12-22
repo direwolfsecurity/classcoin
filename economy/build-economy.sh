@@ -388,7 +388,7 @@ build() {
     say "Next"
     info "Add a Pi:       bash $HERE/build-economy.sh join $HOME_NAME miner1"
     if [[ "$FORGERANGE" == yes ]]; then
-        info "Add players:    give $STATE/forgerange.json to ForgeRange (Economy page)"
+        info "Add players:    give $STATE/forgerange.json to ForgeRange (Range > Economy servers)"
     else
         info "Add players:    bash $HERE/build-economy.sh roster class.csv      (first,last,alias)"
     fi
