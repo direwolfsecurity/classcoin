@@ -333,7 +333,7 @@ register_name() {
         || die "The registrar (container $REGISTRAR_CT) did not take $name.$DOMAIN."
     # The registrar only keeps a list. This command puts the list into DNS.
     in_ct "$REGISTRAR_CT" /usr/local/sbin/registrar-apply >/dev/null \
-        || die "The registrar took $name.$DOMAIN but could not publish it. Run: pct exec $REGISTRAR_CT -- registrar-apply"
+        || die "The registrar took $name.$DOMAIN but could not publish it. Run: pct exec $REGISTRAR_CT -- /usr/local/sbin/registrar-apply"
     ok "$name.$DOMAIN is ${IP[$name]}"
 }
 
@@ -342,7 +342,7 @@ forget_old_names() {
     [[ -n "$REGISTRAR_CT" && -n "$DOMAIN" ]] || return 0
     local resolver
     resolver="$(ct_with_ip "$DNS")"
-    if [[ -n "$resolver" ]] && in_ct "$resolver" unbound-control flush_zone "$DOMAIN" >/dev/null 2>&1; then
+    if [[ -n "$resolver" ]] && in_ct "$resolver" /usr/sbin/unbound-control flush_zone "$DOMAIN" >/dev/null 2>&1; then
         ok "the resolver ($DNS) forgot its old answers"
     else
         info "The resolver ($DNS) may give an old address for up to an hour."
