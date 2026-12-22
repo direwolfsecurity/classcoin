@@ -134,6 +134,20 @@ def test_roster_sync_adds_updates_and_skips(server: Server) -> None:
     assert "Timer" not in client.get("/module/v1/players", headers=head).text
 
 
+def test_dots_in_a_player_name(server: Server) -> None:
+    """ForgeRange allows dots in a name, so we do too. The name is also a flag file name."""
+    client = server.web()
+    head = server.headers("read", "players")
+    result = client.put("/module/v1/players", headers=head, json={"players": [
+        {"alias": "A.B.Smith"}, {"alias": ".hidden"}, {"alias": ".."}, {"alias": "a/b"}]}).json()
+    assert result["added"] == ["a.b.smith"]
+    assert [s["alias"] for s in result["skipped"]] == [".hidden", "..", "a/b"]
+    ticket = client.post("/module/v1/players/a.b.smith/enter", headers=head)
+    welcome = client.get(ticket.json()["path"]) if ticket.status_code == 200 else ticket
+    assert welcome.status_code == 200 and 'url=/player/a.b.smith"' in welcome.text
+    assert client.get("/player/a.b.smith").status_code == 200
+
+
 def test_same_password_on_the_next_server(server: Server, tmp_path: Path) -> None:
     folder = tmp_path / "second"
     folder.mkdir()

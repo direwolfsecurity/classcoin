@@ -55,7 +55,7 @@ that player may own coins. The answer says what happened: `added`,
 you did not send).
 
 An alias has 2 to 20 characters. It starts with a letter, then letters,
-numbers, `_` or `-`. Capitals become small letters.
+numbers, `.`, `_` or `-`. Capitals become small letters.
 
 ### Rig health
 
