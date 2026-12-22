@@ -64,6 +64,21 @@ CREATE TABLE IF NOT EXISTS stratum_bans (
     reason  TEXT NOT NULL DEFAULT '',
     at      INTEGER NOT NULL
 );
+-- Limited tokens for other programs (ForgeRange, the service checker). Hashes only.
+CREATE TABLE IF NOT EXISTS api_tokens (
+    name        TEXT PRIMARY KEY,
+    token_hash  TEXT NOT NULL UNIQUE,
+    scopes      TEXT NOT NULL,        -- like "players,read"
+    created_at  INTEGER NOT NULL
+);
+-- One-time codes that turn a Pi into a rig. Hashes only.
+CREATE TABLE IF NOT EXISTS join_codes (
+    code_hash   TEXT PRIMARY KEY,
+    rig_id      TEXT NOT NULL UNIQUE, -- a new code for a rig replaces the old one
+    rig_class   TEXT NOT NULL,
+    city_system TEXT NOT NULL DEFAULT '',
+    expires_at  INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS admin_log (
     id      INTEGER PRIMARY KEY,
     at      INTEGER NOT NULL,
@@ -135,6 +150,8 @@ ADDED_COLUMNS = (
     ("players", "crew_tag", "TEXT NOT NULL DEFAULT ''"),
     # Raid cap: a lost flag that still earns until this time (0 = a normal flag).
     ("rig_flags", "drop_after", "INTEGER NOT NULL DEFAULT 0"),
+    # Paused by a service check (not by the instructor). The two never undo each other.
+    ("rigs", "health_paused", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -148,6 +165,10 @@ class Database:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.upgrade()
+
+    def upgrade(self) -> None:
+        """Make missing tables and columns. Also run after an old snapshot is restored."""
         self.conn.executescript(SCHEMA)
         self._add_new_columns()
         self.conn.commit()
@@ -243,7 +264,7 @@ class Database:
 
     RIG_FIELDS = ("rig_id", "key_hash", "rig_class", "city_system", "workers", "paused",
                   "temp_pause_c", "temp_resume_c", "max_flags", "payout_pct", "blackout",
-                  "created_at")
+                  "created_at", "health_paused")
 
     def all_rigs(self) -> list[dict]:
         rows = self.conn.execute(
@@ -314,6 +335,48 @@ class Database:
         cursor = self.conn.execute("DELETE FROM stratum_bans WHERE ip = ?", (ip,))
         self.conn.commit()
         return cursor.rowcount > 0
+
+    # ---------- limited tokens and join codes ----------
+
+    def save_api_token(self, name: str, token_hash: str, scopes: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO api_tokens (name, token_hash, scopes, created_at) "
+                          "VALUES (?, ?, ?, ?)", (name, token_hash, scopes, int(time.time())))
+        self.conn.commit()
+
+    def api_tokens(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT name, scopes, created_at FROM api_tokens ORDER BY name").fetchall()
+        return [{"name": name, "scopes": scopes, "created_at": at} for name, scopes, at in rows]
+
+    def find_api_token(self, token_hash: str) -> dict | None:
+        row = self.conn.execute("SELECT name, scopes FROM api_tokens WHERE token_hash = ?",
+                                (token_hash,)).fetchone()
+        return None if row is None else {"name": row[0], "scopes": row[1]}
+
+    def delete_api_token(self, name: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM api_tokens WHERE name = ?", (name,))
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    def save_join_code(self, code_hash: str, rig_id: str, rig_class: str, city_system: str,
+                       expires_at: int) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO join_codes (code_hash, rig_id, rig_class, city_system, "
+            "expires_at) VALUES (?, ?, ?, ?, ?)",
+            (code_hash, rig_id, rig_class, city_system, expires_at))
+        self.conn.commit()
+
+    def find_join_code(self, code_hash: str, now: int) -> dict | None:
+        row = self.conn.execute(
+            "SELECT rig_id, rig_class, city_system FROM join_codes "
+            "WHERE code_hash = ? AND expires_at > ?", (code_hash, now)).fetchone()
+        if row is None:
+            return None
+        return {"rig_id": row[0], "rig_class": row[1], "city_system": row[2]}
+
+    def delete_join_code(self, code_hash: str) -> None:
+        self.conn.execute("DELETE FROM join_codes WHERE code_hash = ?", (code_hash,))
+        self.conn.commit()
 
     # ---------- admin log (append only) ----------
 

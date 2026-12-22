@@ -605,6 +605,25 @@ Windows 11 PCs, mixed browsers, students have admin rights. No Chromebooks.
 - Scheduled changes live in `scheduled_changes` (server setting); the
   daemon sends a governance tx at the start and another to change back.
 
+## Easy build and the module API
+
+- `economy/build-economy.sh` runs on a Proxmox host: one unprivileged
+  container per resource, one CA, one player list. Settings live OUTSIDE
+  the repo in `/root/classcoin-economy/`. Test mode unless `--go`. It never
+  deletes a container, a chain or a player.
+- `install-server.sh` notices a container: the host keeps the clock, no ufw.
+- **Join lines** (`server/access.py`, `server/joinweb.py`): `rig join` makes
+  a one-time code (24 h). `/join/CODE` is a script that sets up the Pi.
+- **Limited tokens** (`token add NAME SCOPE...`): `read`, `players`, `rigs`,
+  `pause`. None of them can reset a chain or change a rule. Only hashes are
+  stored. They work only from allowlisted IPs over HTTPS.
+- **Module API** (`server/moduleapi.py`, `docs/module_api.md`): how
+  ForgeRange and the range's service checker talk to this server. ClassCoin
+  must run normally when nobody uses it.
+- A rig is paused if the instructor paused it OR a service check did.
+- **Sign-in from ForgeRange**: a one-time link, `/enter/TICKET`, 60 seconds.
+  ForgeRange passwords are never copied here.
+
 ## Instructor CLI (`coinctl`)
 
 Mirrors the admin site for scripting: `status`, `param get|set|list`,

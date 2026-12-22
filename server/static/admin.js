@@ -186,7 +186,8 @@ function drawRigs(list) {
   for (const r of list) {
     const tr = document.createElement("tr");
     cell(tr, r.rig_id, "mono");
-    cell(tr, r.online ? "yes" : "no", r.online ? "plus" : "muted");
+    const state = (r.online ? "yes" : "no") + (r.health_paused ? " (paused by a service check)" : "");
+    cell(tr, state, r.online ? "plus" : "muted");
     const boxes = {};
     for (const name of RIG_FIELDS) {
       let value = r[name];
@@ -384,6 +385,16 @@ $("sch-add").addEventListener("click", function () {
     return api("POST", "schedules", { changes: changes, start_at: start,
       end_at: unixFromBox("sch-end"), note: $("sch-note").value });
   }, "Scheduled.");
+});
+$("rig-join").addEventListener("click", function () {
+  const rigId = $("rig-id").value.trim().toLowerCase();
+  act(function () {
+    return api("POST", "rigs/" + encodeURIComponent(rigId) + "/join",
+               { rig_class: $("rig-class").value, city_system: $("rig-city").value });
+  }, function (res) {
+    $("rig-key").textContent = "Run this on the Pi for " + rigId + " (works once): " + res.command;
+    return "Join line made.";
+  });
 });
 $("rig-add").addEventListener("click", function () {
   const rigId = $("rig-id").value;

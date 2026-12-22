@@ -1,6 +1,6 @@
 # ClassCoin: where we are (resume here)
 
-Last updated: 2026-11-05, end of day. The spec is `CLAUDE.md`; this file
+Last updated: 2026-12-22. The spec is `CLAUDE.md`; this file
 is the running status, the decisions made in conversation, and the next
 steps. Start tomorrow by reading this, then "Next up".
 
@@ -16,13 +16,14 @@ steps. Start tomorrow by reading this, then "Next up".
 | 6a. Flags, KotH payouts, collectors, collect, player login | done | `21fe94d` |
 | Skins (one server per resource) | done | `0f62581` |
 | 6c. Shields, new-player protection, raid cap (+ skin bank rate) | done | `d6463e5` |
+| Easy build: containers, join lines, limited tokens, one roster, sign-in from ForgeRange | done | |
 | 6d. Bounties | **next** | |
 | 6e. Achievements | to do | |
 | 6f. Events (presets), daily unclaimed sweep, season end + Hall of Fame | to do | |
 | 6g. Flag folder permissions on the rigs (instructor: do LAST) | to do | |
 | 7. MQTT, 7b city rigs, 8 P2P, 9 lab handouts + rules of engagement | to do | |
 
-Tests: 414 passing. Run `cd /opt/classcoin && ./venv/bin/pytest -q` (about 1 minute).
+Tests: 429 passing. Run `cd /opt/classcoin && ./venv/bin/pytest -q` (about 1 minute).
 
 ## Next up (in order)
 

@@ -303,7 +303,7 @@ class Node:
                 "class": rig.rig_class,
                 "city_system": rig.city_system,
                 "online": rig_id in live,
-                "paused_by_server": rig.paused or self.pool.network_paused,
+                "paused_by_server": rig.paused or rig.health_paused or self.pool.network_paused,
                 "last_seen": last_seen,
                 "blocks_recent": recent.get(rig_id, 0),
             }

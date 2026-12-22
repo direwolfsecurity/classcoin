@@ -1,6 +1,7 @@
 """Player pages: log in, see your flag token and collector, link a wallet, collect.
 
   /login               log in with your alias and password
+  /enter/{ticket}      one-time log-in link (ForgeRange's "Open" button)
   /player/{alias}      public stats; your private view when you are logged in
   /api/player/...      JSON for the pages above
   /api/game/collect    a SIGNED collect request (works with no login: the key is the proof)
@@ -28,6 +29,7 @@ log = logging.getLogger("playerweb")
 
 COOKIE = "cc_player"
 SESSION_SECONDS = 8 * 3600
+TICKET_SECONDS = 60                   # a one-time log-in link works for a minute
 CSRF_HEADER = "x-classcoin-player"    # our pages send it; other web sites can't
 MAX_BODY_BYTES = 8192
 
@@ -46,7 +48,24 @@ class PlayerSessions:
 
     def __init__(self) -> None:
         self.open: dict[str, tuple[str, float]] = {}
+        self.tickets: dict[str, tuple[str, float]] = {}   # one-time link -> (alias, expiry)
         self.login_limiter = RateLimiter(10, 60)   # 10 tries a minute per IP
+
+    def new_ticket(self, alias: str) -> str:
+        now = time.time()
+        for ticket, (owner, expiry) in list(self.tickets.items()):
+            if expiry < now:
+                del self.tickets[ticket]
+        ticket = secrets.token_urlsafe(32)
+        self.tickets[ticket] = (alias, now + TICKET_SECONDS)
+        return ticket
+
+    def use_ticket(self, ticket: str) -> str | None:
+        """The alias this link logs in. It works once."""
+        found = self.tickets.pop(ticket, None)
+        if found is None or found[1] < time.time():
+            return None
+        return found[0]
 
     def new(self, alias: str) -> str:
         session_id = secrets.token_urlsafe(32)
@@ -122,6 +141,25 @@ def ok(result: Any = None) -> JSONResponse:
 async def login_page(request: Request) -> Response:
     secure = request.url.scheme == "https"
     return page(request, "login.html", {"secure": secure})
+
+
+@router.get("/enter/{ticket}")
+async def enter(request: Request, ticket: str) -> Response:
+    """ForgeRange already knows who this is, so there is no second password.
+
+    We answer with a small page, not a redirect. The click came from another
+    site, and a browser does not send a strict cookie on a redirect from there.
+    """
+    alias = sessions_of(request).use_ticket(ticket)
+    if alias is None or alias not in game_of(request).roster():
+        return page(request, "not_found.html",
+                    {"what": "that log-in link (it works once, for one minute)"}, status=404)
+    response = page(request, "enter.html", {"alias": alias})
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(COOKIE, sessions_of(request).new(alias), max_age=SESSION_SECONDS,
+                        path="/", httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    return response
 
 
 @router.get("/player/{alias}")

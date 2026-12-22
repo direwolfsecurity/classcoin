@@ -6,6 +6,7 @@
   <title>{% block title %}{{ coin_name }}{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/skin.css">
+{% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}" data-skin="{{ skin.id }}"
       data-resource="{{ skin.resource }}" data-unit="{{ skin.unit }}" data-produce="{{ skin.produce }}"

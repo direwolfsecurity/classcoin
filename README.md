@@ -40,16 +40,50 @@ colors, never the protocol. Built-in skins: `classcoin`, `electricity`,
 `water`, `corn`, `oil`, `research` (see `server/skins/`). Run one server
 for each resource you want in the game.
 
-## Install a server
+## Build a whole economy on Proxmox (the easy way)
+
+One command makes a small container for each resource, installs it, shares
+one classroom CA and one player list, and checks that everything answers.
+On the Proxmox host, as root:
+
+```
+git clone https://github.com/direwolfsecurity/classcoin.git
+cd classcoin
+bash economy/build-economy.sh setup     # four questions, writes your settings
+bash economy/build-economy.sh           # shows the plan, changes nothing
+bash economy/build-economy.sh --go      # builds it
+```
+
+| Task | Command (`bash economy/build-economy.sh ...`) |
+|---|---|
+| Add a Pi | `join electricity miner3`, then run the line it prints on that Pi |
+| Load the class everywhere | `roster class.csv` (`first,last,alias`) |
+| Add a resource | Add a line to `/root/classcoin-economy/economy.conf`, then `--go` |
+| Update the code | `git pull`, then `--go`. Chains and players stay |
+| Is it up? | `status` |
+
+The four questions: Proxmox or one Ubuntu machine, which resources, the
+network and names, on its own or with ForgeRange. Every question has a
+default. `economy/economy.example.conf` explains each setting.
+
+The containers do not run a firewall. Filter on the Proxmox host or the
+switch if you need to.
+
+**With ForgeRange**, the build also writes
+`/root/classcoin-economy/forgerange.json`. It holds one limited token per
+resource. ForgeRange then owns the player list, and students open each
+resource from ForgeRange with no second password. See `docs/module_api.md`.
+
+## Install one server by hand
 
 You need a fresh Ubuntu 24.04 machine and a normal user with sudo.
 
 ### 1. Get the code onto the new server
 
-Clone it (needs a GitHub key on that machine):
+Clone it:
 
 ```
-git clone git@github.com:OWNER/classcoin.git
+git clone https://github.com/direwolfsecurity/classcoin.git
 ```
 
 Or make a tarball on a server that already has the code, and copy it:
@@ -90,6 +124,9 @@ certificates or your local files.
 | `--no-tests` | Skip the tests (about 1 minute) |
 | `--no-wheels` | Skip downloading the wallet libraries for Windows PCs |
 | `--no-start` | Install, but do not start the service |
+| `--public-host NAME` | The name or IP that Pis and students use. Default: the first `--dns`, else the first `--ip` |
+| `--no-firewall` | Leave `ufw` alone. Automatic in a container |
+| `--update-code` | Copy this folder over `/opt/classcoin` (for code that is not a git clone) |
 
 ### 3. After the installer
 
@@ -101,7 +138,7 @@ certificates or your local files.
 4. Add players from a CSV of `first,last,alias`:
    `coinctl.py player import roster.csv`. Only aliases are ever shown in
    public.
-5. Add rigs on the admin site, then install the miner on each Pi (below).
+5. Add each Pi (below).
 
 ## Certificates: one classroom CA for every server
 
@@ -189,7 +226,18 @@ client. See `docs/node_api.md`.
 
 ## Install the miner on a Pi
 
-The server hosts the miner files. On the Pi:
+On the server, make a join line for the rig (or use the button on the
+admin site):
+
+```
+/opt/classcoin/venv/bin/python /opt/classcoin/coinctl.py rig join miner1
+```
+
+It prints one line. Run that line on the Pi. The Pi gets the miner, its
+rig id and its key by itself. A line works once, for 24 hours. Running a
+new line on a Pi that is already set up moves it to that server.
+
+By hand, with a key from `coinctl.py rig add`, on the Pi:
 
 ```
 curl -O http://SERVER:8080/install.sh
@@ -227,6 +275,7 @@ browser wallet is at `https://SERVER:8443/wallet`.
 | Change a live rule | `coinctl.py param set block_reward=100` |
 | Pause the network | `coinctl.py pause` / `coinctl.py resume` |
 | Snapshot | `coinctl.py snapshot` |
+| Limited token for another service | `coinctl.py token add checker pause` (see `docs/module_api.md`) |
 | Wipe everything (new chain) | `coinctl.py reset` |
 | Change the skin | Run `install-server.sh` again with a new `--skin` |
 | Update the code | `git -C /opt/classcoin pull`, then restart |
